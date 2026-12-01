@@ -71,13 +71,16 @@ No constitution exception or new ADR is planned.
    selection, pipeline routing, or Claude behavior. The existing dashboard
    invocation paths now require a server-issued capability; no new endpoint is
    introduced.
-2. **Use the canonical packaged bridge.** Resolve the install source to
+2. **Use and verify the canonical packaged bridge.** Resolve the install source to
    `engine/dashboard/extensions/quorumkit-copilot-bridge` (or a single shared
    path derived from that package) rather than the stale `apm-copilot-bridge`
    name, and increment the bridge package version so the installed-version
-   check triggers an upgrade. Installation failure must not be followed by a
-   success log implying automatic delivery; show an actionable dashboard
-   error/log.
+   check triggers an upgrade. Treat `.installed-version` as a cache, not proof:
+   only skip installation when VS Code's installed-extension list confirms the
+   matching publisher, extension name, and version. Reinstall when it is absent
+   or mismatched, then verify the installed version before reporting success.
+   Installation or verification failure must not be followed by a success log
+   implying automatic delivery; show an actionable dashboard error/log.
 3. **Make prompt delivery invocation-scoped and observable.** Associate the
    context prompt and completion marker with the unique workspace/invocation.
    Guard against duplicate activation/submission for that invocation, while
@@ -104,12 +107,14 @@ no unresolved technology choices requiring separate research.
 
 | File | Planned impact |
 |---|---|
-| `engine/dashboard/server.js` | Resolve/install the actual packaged bridge; align success/error logs with installation and prompt-delivery state; retain existing prompt, workspace, and launch flow. |
+| `engine/dashboard/server.js` | Pass the packaged bridge location and dashboard logging/environment helpers to the installer; retain existing prompt, workspace, and launch flow. |
+| `engine/dashboard/bridge-install.js` | Package and install the bridge; trust the version marker only when VS Code confirms the matching extension is installed, and verify after installation. |
 | `engine/dashboard/index.html` | Retain the server-issued capability from the WebSocket greeting and send it with agent action requests. |
 | `engine/dashboard/extensions/quorumkit-copilot-bridge/extension.js` | Ensure one delivery per unique invocation, distinguish actual submission from clipboard fallback, and surface actionable failure. |
 | `engine/dashboard/extensions/quorumkit-copilot-bridge/package.json` | Bump the bridge extension version so existing installs are refreshed with the delivery fix. |
 | `engine/tests/bridge-submit-prompt.test.js` | Add regression coverage for exactly-once success and visible failure using the injected VS Code API. |
 | `engine/tests/dashboard-invoke-copilot.test.js` | Assert packaged extension wiring, invocation-specific context/workspace files, canonical prompt identity, and capability forwarding. |
+| `engine/tests/dashboard-bridge-install.test.js` | Reproduce a same-version stale marker, assert that the missing bridge is reinstalled, and reject success when installation cannot be verified. |
 | `engine/tests/dashboard-invoke.test.js` | Verify capability enforcement and rejection of untrusted WebSocket origins. |
 
 No agent definitions, runtime routing, dependencies, lockfiles, or generated
@@ -123,11 +128,16 @@ engine bundles are expected to change.
 - **Dashboard regression test:** Assert the packaged bridge path, unique
   workspace/context naming, and actionable installation-failure logging
   without launching VS Code.
+- **Stale-marker regression test:** Seed a same-version marker while the fake
+  VS Code CLI reports the bridge absent; assert that installation is attempted
+  and that success is withheld unless the installed version is subsequently
+  confirmed.
 - **Invocation access-control tests:** Verify untrusted WebSocket origins are
   rejected, the server-issued capability is required for action endpoints, and
   caller-supplied agent names do not affect the Copilot prompt identity.
 - **Focused regression command:** `cd engine/orchestrator && npx vitest run
-  --silent=true ../tests/bridge-submit-prompt.test.js
+  --silent=true ../tests/dashboard-bridge-install.test.js
+  ../tests/bridge-submit-prompt.test.js
   ../tests/dashboard-invoke-copilot.test.js`.
 - **Regression suite:** Run `cd engine/orchestrator && npm test -- --silent=true`
   to ensure existing dashboard, invocation, and orchestrator tests continue to

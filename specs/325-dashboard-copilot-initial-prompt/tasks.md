@@ -33,3 +33,9 @@
 - [x] T016 Obtain an independent Security Agent re-review of the invocation-capability and origin-validation remediation after it is included in the PR.
 
 Manual Copilot UI smoke testing was not run; it requires a live VS Code/Copilot Chat host.
+
+## Review Follow-up: Stale Bridge Installation Marker
+
+- [x] T017 Add a regression test for a current-version marker with the bridge absent from VS Code.
+- [x] T018 Verify the installed extension version before trusting the marker; reinstall and verify before reporting success.
+- [x] T019 Run the focused bridge-install, bridge-submit, and dashboard invocation regressions.

@@ -42,6 +42,7 @@ const { exec, spawn }  = require('child_process');
 const { WebSocketServer } = require('ws');
 const os         = require('os');
 const { aggregateCostTokens, aggregateCostTokensByFeature, normalizeFeature, parsePaginatedJson } = require('./cost-tokens.js');
+const { ensureBridgeExtensionInstalled } = require('./bridge-install.js');
 
 // ─── CLI args ────────────────────────────────────────────────────────────────
 const args = process.argv.slice(2);
@@ -1204,107 +1205,6 @@ async function handleRequest(req, res) {
 
 // ─── Copilot invoke (open VS Code + write context file) ──────────────────────
 /**
- * Package and install the quorumkit-copilot-bridge extension into the user's normal
- * VS Code, so that on every workspace open it can read .copilot-agent-context.md
- * and submit the prompt to Copilot Chat automatically.
- *
- * Idempotent: a flag file `.installed-version` next to the extension's
- * package.json records the version already installed; subsequent calls are
- * no-ops until the version bumps.
- *
- * The .vsix format is just a zip of the extension folder with an
- * "extension/" prefix, plus a trivial "[Content_Types].xml" — we build it
- * with the system `zip` CLI to avoid any npm dependency.
- */
-function ensureBridgeExtensionInstalled(codeBin, agentId) {
-  if (!codeBin) throw new Error('no code shim');
-
-  const extDir   = path.join(DASHBOARD_DIR, 'extensions', 'quorumkit-copilot-bridge');
-  const pkgPath  = path.join(extDir, 'package.json');
-  if (!fs.existsSync(pkgPath)) throw new Error('bridge extension folder missing');
-
-  const pkg     = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const version = pkg.version || '0.0.0';
-  const flagFile = path.join(extDir, '.installed-version');
-
-  // Already installed at this version? Skip.
-  try {
-    if (fs.existsSync(flagFile) &&
-        fs.readFileSync(flagFile, 'utf8').trim() === version) {
-      return true;
-    }
-  } catch { /* keep going */ }
-
-  // Build the .vsix in a temp dir.
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'apm-bridge-'));
-  const stage   = path.join(tmpRoot, 'extension');
-  fs.mkdirSync(stage, { recursive: true });
-
-  // Copy package.json + extension.js + README (if any) into stage/
-  for (const f of ['package.json', 'extension.js', 'README.md']) {
-    const src = path.join(extDir, f);
-    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(stage, f));
-  }
-
-  // Minimal [Content_Types].xml at the root of the .vsix
-  const ctXml = `<?xml version="1.0" encoding="utf-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="json" ContentType="application/json"/>
-  <Default Extension="js" ContentType="application/javascript"/>
-  <Default Extension="md" ContentType="text/markdown"/>
-  <Default Extension="vsixmanifest" ContentType="text/xml"/>
-</Types>
-`;
-  fs.writeFileSync(path.join(tmpRoot, '[Content_Types].xml'), ctXml, 'utf8');
-
-  // Minimal extension.vsixmanifest (required by the .vsix installer)
-  const manifest = `<?xml version="1.0" encoding="utf-8"?>
-<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
-  <Metadata>
-    <Identity Language="en-US" Id="${pkg.name}" Version="${version}" Publisher="${pkg.publisher || 'apm'}"/>
-    <DisplayName>${pkg.displayName || pkg.name}</DisplayName>
-    <Description xml:space="preserve">${pkg.description || ''}</Description>
-    <Tags>apm,copilot</Tags>
-    <Categories>Other</Categories>
-    <GalleryFlags>Public</GalleryFlags>
-  </Metadata>
-  <Installation>
-    <InstallationTarget Id="Microsoft.VisualStudio.Code"/>
-  </Installation>
-  <Dependencies/>
-  <Assets>
-    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
-  </Assets>
-</PackageManifest>
-`;
-  fs.writeFileSync(path.join(tmpRoot, 'extension.vsixmanifest'), manifest, 'utf8');
-
-  // Zip everything into a .vsix
-  const vsixPath = path.join(tmpRoot, `${pkg.name}-${version}.vsix`);
-  const zipResult = require('child_process').spawnSync(
-    'zip', ['-qr', vsixPath, '.'],
-    { cwd: tmpRoot, encoding: 'utf8', timeout: 15000 }
-  );
-  if (zipResult.status !== 0) {
-    throw new Error(`zip failed: ${zipResult.stderr || zipResult.status}`);
-  }
-
-  // Install into the user's normal VS Code (no --user-data-dir override).
-  const installResult = require('child_process').spawnSync(
-    codeBin, ['--install-extension', vsixPath, '--force'],
-    { encoding: 'utf8', timeout: 30000, env: spawnEnv() }
-  );
-  if (installResult.status !== 0) {
-    throw new Error(`code --install-extension failed: ${installResult.stderr || installResult.stdout}`);
-  }
-
-  try { fs.writeFileSync(flagFile, version, 'utf8'); } catch { /* */ }
-  broadcast('log', { agentId, level: 'success',
-    msg: `Installed ${pkg.name} v${version} into VS Code` });
-  return true;
-}
-
-/**
  * For GitHub Copilot, we can't pipe output from VS Code.
  * Instead we:
  *  1. Write an invocation-specific Copilot context file next to its workspace
@@ -1459,7 +1359,11 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
   let bridgeInstalled = false;
   let bridgeInstallError = '';
   try {
-    bridgeInstalled = ensureBridgeExtensionInstalled(codeBin, agentId);
+    bridgeInstalled = ensureBridgeExtensionInstalled(codeBin, agentId, {
+      extensionDir: path.join(DASHBOARD_DIR, 'extensions', 'quorumkit-copilot-bridge'),
+      spawnEnv,
+      broadcast,
+    });
   } catch (e) {
     bridgeInstallError = e.message;
   }
