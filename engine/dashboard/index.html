@@ -2249,6 +2249,7 @@ const SERVER   = `${location.protocol === 'file:' ? 'http' : location.protocol.r
 const WS_URL   = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${_origin}`;
 let   ws       = null;
 let   serverCfg = null;  // config received from server
+let   wsCapability = null;
 
 function wsConnect() {
   if (ws && ws.readyState < 2) return;
@@ -2259,6 +2260,7 @@ function wsConnect() {
       clog('success', `✓ Connected to orchestrator server (${_origin})`);
     };
     ws.onclose = () => {
+      wsCapability = null;
       setConn(false);
       setTimeout(wsConnect, 3000); // auto-reconnect
     };
@@ -2296,6 +2298,7 @@ function handleServerMsg(msg) {
   switch (msg.type) {
     case 'hello':
       serverCfg = msg.config;
+      wsCapability = typeof msg.capability === 'string' ? msg.capability : null;
       if (msg.statuses) {
         Object.entries(msg.statuses).forEach(([id, s]) => {
           if (s.status === 'running') setAgentBusy(id, true);
@@ -2441,19 +2444,36 @@ function setAgentBusy(id, busy, statusHint) {
 // Send a message over WS (falls back to HTTP if WS not available)
 function wsSend(type, payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type, ...payload }));
+    const needsCapability = type === 'invoke' || type === 'stop';
+    if (needsCapability && !wsCapability) return false;
+    ws.send(JSON.stringify({
+      type,
+      ...payload,
+      ...(needsCapability ? { capability: wsCapability } : {}),
+    }));
     return true;
   }
   return false;
 }
 
+function dashboardActionHeaders() {
+  return wsCapability
+    ? { 'X-QuorumKit-Invocation-Capability': wsCapability }
+    : null;
+}
+
 // ─── Real invoke via server ───────────────────────────────────────────────────
 async function invokeAgentReal(id, agentName, pipelineId) {
+  const actionHeaders = dashboardActionHeaders();
+  if (!actionHeaders) {
+    clog('error', 'Dashboard authorization is not ready. Wait for the server to reconnect and retry.');
+    return false;
+  }
   const reqBody = { agentId: id, agentName, mode: 'background' };
   if (pipelineId) reqBody.pipeline_id = String(pipelineId);
   const res = await fetch(`${SERVER}/api/invoke`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...actionHeaders },
     body: JSON.stringify(reqBody)
   }).catch(() => null);
   if (!res) {
@@ -2461,15 +2481,23 @@ async function invokeAgentReal(id, agentName, pipelineId) {
     return false;
   }
   const data = await res.json().catch(() => ({}));
-  if (!data.ok) clog('warn', data.error || 'Invoke failed');
-  return data.ok;
+  if (!res.ok || data.ok !== true) {
+    clog('error', data.error || 'Invoke failed');
+    return false;
+  }
+  return true;
 }
 
 async function openTerminal(id, agentName) {
+  const actionHeaders = dashboardActionHeaders();
+  if (!actionHeaders) {
+    clog('error', 'Dashboard authorization is not ready. Wait for the server to reconnect and retry.');
+    return;
+  }
   clog('info', `Opening terminal for ${agentName}…`, agentName);
   const res = await fetch(`${SERVER}/api/terminal`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...actionHeaders },
     body: JSON.stringify({ agentId: id, agentName })
   }).catch(() => null);
   if (!res) { clog('error', 'Server not reachable'); return; }
@@ -2479,9 +2507,14 @@ async function openTerminal(id, agentName) {
 }
 
 async function stopAgent(id, agentName) {
+  const actionHeaders = dashboardActionHeaders();
+  if (!actionHeaders) {
+    clog('error', 'Dashboard authorization is not ready. Wait for the server to reconnect and retry.');
+    return;
+  }
   const res = await fetch(`${SERVER}/api/stop`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...actionHeaders },
     body: JSON.stringify({ agentId: id })
   }).catch(() => null);
   if (!res) { clog('error', 'Server not reachable'); return; }

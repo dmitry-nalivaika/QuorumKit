@@ -164,7 +164,9 @@ describe('POST /webhook/pipeline-event', () => {
 
   it('broadcasts a pipeline-event message over WebSocket', async () => {
     const received = await new Promise((resolve, reject) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+        origin: `http://localhost:${port}`,
+      });
       const timeout = setTimeout(() => { ws.close(); reject(new Error('WS timeout')); }, 5_000);
 
       ws.on('open', async () => {

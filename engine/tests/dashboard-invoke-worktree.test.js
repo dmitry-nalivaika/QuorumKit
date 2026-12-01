@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
+import { WebSocket } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join } from 'node:path';
 import { mkdtempSync, writeFileSync, chmodSync, existsSync, readFileSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
@@ -37,14 +38,41 @@ async function httpGet(port, path) {
 }
 
 async function httpPost(port, path, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (invocationCapability &&
+      ['/api/invoke', '/api/terminal', '/api/stop'].includes(path)) {
+    headers['X-QuorumKit-Invocation-Capability'] = invocationCapability;
+  }
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
+function getInvocationCapability(port) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+      origin: `http://localhost:${port}`,
+    });
+    const timeout = setTimeout(() => {
+      ws.close();
+      reject(new Error('WebSocket capability timeout'));
+    }, 5000);
+    ws.on('message', raw => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type !== 'hello') return;
+      clearTimeout(timeout);
+      ws.close();
+      resolve(msg.capability);
+    });
+    ws.on('error', err => {
+      clearTimeout(timeout);
+      reject(err);
+    });
+  });
+}
 // ─── Build a minimal git repo with worktrees ──────────────────────────────────
 function makeFakeGitRepo(branches = []) {
   const rawDir = mkdtempSync(join(tmpdir(), 'qk-221-test-'));
@@ -85,6 +113,7 @@ let fakeRepo;
 let tmpDir;
 let cfgFile;
 let stubPipelineSh;
+let invocationCapability;
 
 beforeAll(async () => {
   port     = await getFreePort();
@@ -142,6 +171,7 @@ beforeAll(async () => {
     serverProcess.on('error', reject);
     serverProcess.stderr.on('data', () => {});
   });
+  invocationCapability = await getInvocationCapability(port);
 }, 20_000);
 
 afterAll(() => {
