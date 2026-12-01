@@ -41,6 +41,30 @@ Versioning: [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 
 ---
 
+## [3.5.0] — 2026-12-01
+
+### ✨ Features
+
+- ([#453](https://github.com/dmitry-nalivaika/QuorumKit/pull/453)) feat: complete developer runner distribution parity (#129)
+
+### 🐛 Bug Fixes
+
+- ([#450](https://github.com/dmitry-nalivaika/QuorumKit/pull/450)) fix(dashboard): verify Copilot bridge installation
+- ([#450](https://github.com/dmitry-nalivaika/QuorumKit/pull/450)) fix(dashboard): surface Copilot handoff failures
+- ([#450](https://github.com/dmitry-nalivaika/QuorumKit/pull/450)) fix(dashboard): report VS Code launcher failures
+
+### 🔧 Chores & Maintenance
+
+- ([#453](https://github.com/dmitry-nalivaika/QuorumKit/pull/453)) Merge pull request #453 from dmitry-nalivaika/129-distribute-the-agentic-dev-runner-to-tem
+- ([#453](https://github.com/dmitry-nalivaika/QuorumKit/pull/453)) docs: cross-check client documentation
+- ([#453](https://github.com/dmitry-nalivaika/QuorumKit/pull/453)) test(dev): add credential-free runner parity smoke
+- ([#453](https://github.com/dmitry-nalivaika/QuorumKit/pull/453)) docs(spec): add spec for #129 — Distribute the Agentic Developer Runner to Templates
+- ([#450](https://github.com/dmitry-nalivaika/QuorumKit/pull/450)) Merge pull request #450 from dmitry-nalivaika/325-dashboard-copilot-initial-prompt
+- ([#450](https://github.com/dmitry-nalivaika/QuorumKit/pull/450)) Fix dashboard Copilot prompt delivery (non-conventional commit)
+- ([#450](https://github.com/dmitry-nalivaika/QuorumKit/pull/450)) docs(spec): add spec for #325 — Fix Dashboard Copilot Initial Prompt Injection
+
+---
+
 ## [3.4.0] — 2026-12-01
 
 ### ✨ Features
