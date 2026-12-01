@@ -1,5 +1,5 @@
 name: quorumkit
-version: 3.3.2
+version: 3.4.0
 description: >
   Fully autonomous, lights-out software development cycle — 15 specialised AI agents,
   27 GitHub Actions workflows, domain extension packs, and Spec Kit integration.
