@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer }    from 'node:http';
 import { spawn }           from 'node:child_process';
+import { WebSocket }       from 'ws';
 import { fileURLToPath }   from 'node:url';
 import { dirname, resolve, join } from 'node:path';
 import {
@@ -35,13 +36,36 @@ function getFreePort() {
 }
 
 // ─── HTTP helpers ─────────────────────────────────────────────────────────────
-async function httpPost(port, path, body) {
+async function httpPost(port, path, body, headers = {}) {
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+function getInvocationCapability(port) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+      origin: `http://localhost:${port}`,
+    });
+    const timeout = setTimeout(() => {
+      ws.close();
+      reject(new Error('WebSocket capability timeout'));
+    }, 5000);
+    ws.on('message', raw => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type !== 'hello') return;
+      clearTimeout(timeout);
+      ws.close();
+      resolve(msg.capability);
+    });
+    ws.on('error', err => {
+      clearTimeout(timeout);
+      reject(err);
+    });
+  });
 }
 
 async function httpGet(port, path) {
@@ -73,6 +97,7 @@ let port;
 let fakeProject;
 let cfgFile;
 let resultsDir;
+let invocationCapability;
 
 beforeAll(async () => {
   port        = await getFreePort();
@@ -121,6 +146,7 @@ beforeAll(async () => {
     serverProcess.on('error', err => { clearTimeout(timeout); reject(err); });
     serverProcess.stderr.on('data', () => {});
   });
+  invocationCapability = await getInvocationCapability(port);
 }, 20_000);
 
 afterAll(() => {
@@ -130,11 +156,27 @@ afterAll(() => {
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 describe('POST /api/invoke', () => {
+  it.each(['/api/invoke', '/api/terminal', '/api/stop'])(
+    'rejects %s requests without the dashboard capability',
+    async path => {
+      const { status, body } = await httpPost(port, path, {
+        agentId: 'developer',
+        agentName: 'Developer Agent',
+      });
+      expect(status).toBe(403);
+      expect(body).toMatchObject({ error: expect.stringContaining('capability') });
+    },
+  );
+
+  it('provides a per-server invocation capability only to a trusted dashboard origin', () => {
+    expect(invocationCapability).toMatch(/^[a-f0-9]{64}$/);
+  });
+
   it('returns 400 for an unknown agentId (SEC-HIGH-003)', async () => {
     const { status, body } = await httpPost(port, '/api/invoke', {
       agentId: 'not-an-agent',
       agentName: 'Bad Agent',
-    });
+    }, { 'X-QuorumKit-Invocation-Capability': invocationCapability });
     expect(status).toBe(400);
     expect(body).toMatchObject({ error: expect.stringContaining('not-an-agent') });
   });
@@ -143,7 +185,7 @@ describe('POST /api/invoke', () => {
     const { status, body } = await httpPost(port, '/api/invoke', {
       agentId: 'developer',
       agentName: 'Developer Agent',
-    });
+    }, { 'X-QuorumKit-Invocation-Capability': invocationCapability });
     expect(status).toBe(200);
     expect(body).toMatchObject({ ok: true, agentId: 'developer' });
   });
@@ -186,5 +228,62 @@ describe('QUORUMKIT_CONFIG_FILE isolation', () => {
     const { status, body } = await httpGet(port, '/api/config');
     expect(status).toBe(200);
     expect(body.localPath).toBe(fakeProject);
+  });
+});
+
+describe('Dashboard WebSocket access control', () => {
+  it('rejects connections from untrusted origins', async () => {
+    const status = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+        origin: 'https://attacker.example',
+      });
+      const timeout = setTimeout(() => {
+        ws.terminate();
+        reject(new Error('WebSocket rejection timeout'));
+      }, 5000);
+      ws.once('unexpected-response', (_request, response) => {
+        clearTimeout(timeout);
+        response.resume();
+        resolve(response.statusCode);
+      });
+      ws.once('open', () => {
+        clearTimeout(timeout);
+        ws.close();
+        resolve(101);
+      });
+      ws.once('error', err => {
+        clearTimeout(timeout);
+        reject(err);
+      });
+    });
+
+    expect(status).toBe(403);
+  });
+
+  it('rejects invocation messages without the server capability', async () => {
+    const closeCode = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+        origin: `http://localhost:${port}`,
+      });
+      const timeout = setTimeout(() => {
+        ws.terminate();
+        reject(new Error('WebSocket authorization timeout'));
+      }, 5000);
+      ws.on('message', raw => {
+        if (JSON.parse(raw.toString()).type === 'hello') {
+          ws.send(JSON.stringify({ type: 'invoke', agentId: 'not-an-agent' }));
+        }
+      });
+      ws.once('close', code => {
+        clearTimeout(timeout);
+        resolve(code);
+      });
+      ws.once('error', err => {
+        clearTimeout(timeout);
+        reject(err);
+      });
+    });
+
+    expect(closeCode).toBe(1008);
   });
 });

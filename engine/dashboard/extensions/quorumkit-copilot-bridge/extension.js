@@ -7,6 +7,7 @@ const path = require('path');
 
 const CONTEXT_FILE = '.copilot-agent-context.md';
 const MARKER_DIR   = '.apm-workspaces';
+const inFlight     = new Set();
 
 /**
  * Extract the prompt block from .copilot-agent-context.md.
@@ -48,7 +49,11 @@ function readAgentMarker(rootPath) {
  *         agent-mode command succeeds — that resets the session to Ask mode.
  * FR-007: MUST poll for Agent mode readiness instead of using a fixed delay.
  */
-async function _submitPromptCore(prompt, api, { chatReadyDelay = 2000, agentModeMaxMs = 5000 } = {}) {
+async function _submitPromptCore(prompt, api, {
+  chatReadyDelay = 2000,
+  agentModeMaxMs = 5000,
+  retryDelay = 3000,
+} = {}) {
   // Strategy:
   //   1. Wait for Copilot Chat to register its commands AND the LM to wake up.
   //   2. Log every chat-related command available (helps diagnose mode IDs).
@@ -109,6 +114,13 @@ async function _submitPromptCore(prompt, api, { chatReadyDelay = 2000, agentMode
 
   const ready = await waitForChatReady();
   console.log(`[QuorumKit] chat ready: ${ready}`);
+  if (!ready) {
+    reportDeliveryError(
+      vsc,
+      'Copilot Chat did not become ready. Confirm the GitHub Copilot Chat extension is installed and enabled, then run "QuorumKit: Submit Current Agent Prompt to Copilot Chat" again.'
+    );
+    return false;
+  }
 
   // Diagnostic: dump all chat / copilot commands so we can see what's there.
   const all = await vsc.commands.getCommands(true);
@@ -144,16 +156,17 @@ async function _submitPromptCore(prompt, api, { chatReadyDelay = 2000, agentMode
   // that command resets the Copilot Chat session to Ask mode regardless of
   // any mode argument.
   if (!modeSwitched) {
-    console.log('[QuorumKit] no agent-mode command available — clipboard fallback');
+    console.log('[QuorumKit] no agent-mode command available — automatic delivery failed');
     try {
       await vsc.env.clipboard.writeText(prompt);
-      vsc.window.showInformationMessage(
-        'QuorumKit: open Copilot Chat in Agent mode manually, then paste (⌘V) to submit your prompt.'
-      );
     } catch (e) {
-      vsc.window.showErrorMessage(`QuorumKit Copilot Bridge: ${e.message || e}`);
+      console.error(`[QuorumKit] could not copy the prompt to the clipboard: ${e.message || e}`);
     }
-    return true;
+    reportDeliveryError(
+      vsc,
+      'Could not open Copilot Chat in Agent mode. Enable GitHub Copilot Chat, switch to Agent mode, then run "QuorumKit: Submit Current Agent Prompt to Copilot Chat" again. The prompt was copied to the clipboard when available.'
+    );
+    return false;
   }
 
   // FR-007: Poll until the Agent-mode chat is ready (max 5 s).
@@ -173,15 +186,19 @@ async function _submitPromptCore(prompt, api, { chatReadyDelay = 2000, agentMode
       await tryCmd('workbench.panel.chat.view.copilot.focus');
     if (focused) {
       await new Promise(r => setTimeout(r, 200));
-      await tryCmd('editor.action.clipboardPasteAction');
-      await new Promise(r => setTimeout(r, 150));
-      // Restore the user's clipboard before submitting.
-      try { await vsc.env.clipboard.writeText(savedClip); } catch { /* */ }
-      // Submit
-      const submitted =
-        await tryCmd('workbench.action.chat.submit') ||
-        await tryCmd('workbench.action.chat.acceptInput');
-      if (submitted) return true;
+      const pasted = await tryCmd('editor.action.clipboardPasteAction');
+      if (pasted) {
+        await new Promise(r => setTimeout(r, 150));
+        // Restore the user's clipboard before submitting.
+        try { await vsc.env.clipboard.writeText(savedClip); } catch { /* */ }
+        // Submit only after the prompt was pasted into the focused chat input.
+        const submitted =
+          await tryCmd('workbench.action.chat.submit') ||
+          await tryCmd('workbench.action.chat.acceptInput');
+        if (submitted) return true;
+      } else {
+        try { await vsc.env.clipboard.writeText(savedClip); } catch { /* */ }
+      }
     } else {
       // restore clipboard if we couldn't focus
       try { await vsc.env.clipboard.writeText(savedClip); } catch { /* */ }
@@ -194,55 +211,115 @@ async function _submitPromptCore(prompt, api, { chatReadyDelay = 2000, agentMode
     return false;
   }
 
-  let ok = await submitOnce();
-  if (!ok) {
-    // Cold-start retry: LM might not be ready yet.
-    await new Promise(r => setTimeout(r, 3000));
+  let ok;
+  try {
     ok = await submitOnce();
+    if (!ok) {
+      // Cold-start retry: LM might not be ready yet.
+      await new Promise(r => setTimeout(r, retryDelay));
+      ok = await submitOnce();
+    }
+  } catch (e) {
+    reportDeliveryError(vsc, `Prompt submission failed: ${e.message || e}. Restart Copilot Chat and retry the command.`);
+    return false;
   }
 
   if (ok) return true;
 
-  // Final fallback — clipboard + notification.
+  // Keep the prompt available for recovery, but do not claim it was submitted.
   try {
     await vsc.env.clipboard.writeText(prompt);
-    vsc.window.showInformationMessage(
-      'QuorumKit: prompt copied to clipboard — paste into Copilot Chat (⌘V, Enter).'
-    );
-    return true;
   } catch (e) {
-    vsc.window.showErrorMessage(`QuorumKit Copilot Bridge: ${e.message || e}`);
+    console.error(`[QuorumKit] could not copy the prompt to the clipboard: ${e.message || e}`);
+  }
+  reportDeliveryError(
+    vsc,
+    'Copilot Chat did not accept the prompt. Confirm Agent mode is active, paste the copied prompt if available, and run "QuorumKit: Submit Current Agent Prompt to Copilot Chat" to retry.'
+  );
+  return false;
+}
+
+function reportDeliveryError(api, message) {
+  const formatted = `QuorumKit Copilot Bridge: ${message}`;
+  console.error(`[QuorumKit] ${message}`);
+  api.window.showErrorMessage(formatted);
+}
+
+async function submitPrompt(prompt, api) {
+  try {
+    return await _submitPromptCore(prompt, api, {});
+  } catch (e) {
+    reportDeliveryError(api || vscode, `Prompt delivery failed: ${e.message || e}. Restart Copilot Chat and retry the command.`);
     return false;
   }
 }
 
-async function submitPrompt(prompt) {
-  return _submitPromptCore(prompt, null, {});
-}
-
-async function tryInjectOnce() {
-  const folders = vscode.workspace.workspaceFolders;
+async function tryInjectOnce(api = vscode) {
+  const folders = api.workspace.workspaceFolders;
   if (!folders || !folders.length) return;
   const root = folders[0].uri.fsPath;
+  const workspaceFile = api.workspace.workspaceFile && api.workspace.workspaceFile.fsPath;
 
-  const ctxPath = path.join(root, CONTEXT_FILE);
-  if (!fs.existsSync(ctxPath)) return;
+  let agentId;
+  let ctxPath;
+  const invocationDir = path.resolve(root, MARKER_DIR);
+  if (
+    workspaceFile &&
+    path.dirname(path.resolve(workspaceFile)) === invocationDir &&
+    workspaceFile.endsWith('.code-workspace')
+  ) {
+    agentId = path.basename(workspaceFile, '.code-workspace');
+    ctxPath = path.join(invocationDir, `${agentId}.copilot-agent-context.md`);
+  } else {
+    ctxPath = path.join(root, CONTEXT_FILE);
+    agentId = readAgentMarker(root) || 'default';
+  }
 
-  // Per-window dedup: only inject once per .code-workspace marker.
-  const agentId = readAgentMarker(root) || 'default';
+  if (!fs.existsSync(ctxPath)) {
+    if (path.dirname(ctxPath) === invocationDir) {
+      reportDeliveryError(
+        api,
+        `No prompt context was found for workspace "${agentId}". Reinvoke the agent from the dashboard to regenerate it.`
+      );
+    }
+    return false;
+  }
+
+  // Per-invocation deduplication: each unique workspace has its own marker.
   const flagDir = path.join(root, MARKER_DIR, '.injected');
   const flag    = path.join(flagDir, agentId);
-  try { fs.mkdirSync(flagDir, { recursive: true }); } catch { /* */ }
-  if (fs.existsSync(flag)) return;
+  const key = `${path.resolve(root)}:${agentId}`;
+  if (fs.existsSync(flag)) return true;
+  if (inFlight.has(key)) return false;
 
   const md = fs.readFileSync(ctxPath, 'utf8');
   const prompt = extractPrompt(md);
-  if (!prompt) return;
+  if (!prompt) {
+    reportDeliveryError(api, `Prompt context for workspace "${agentId}" is empty. Reinvoke the agent from the dashboard.`);
+    return false;
+  }
 
-  // submitPrompt() waits for chat readiness internally.
-  const ok = await submitPrompt(prompt);
-  if (ok) {
-    try { fs.writeFileSync(flag, new Date().toISOString()); } catch { /* */ }
+  try {
+    fs.mkdirSync(flagDir, { recursive: true });
+  } catch (e) {
+    reportDeliveryError(api, `Could not create the delivery marker for "${agentId}": ${e.message || e}. Check workspace permissions and retry.`);
+    return false;
+  }
+
+  inFlight.add(key);
+  try {
+    const ok = await submitPrompt(prompt, api);
+    if (!ok) return false;
+    try {
+      fs.writeFileSync(flag, new Date().toISOString(), { flag: 'wx' });
+    } catch (e) {
+      if (e.code !== 'EEXIST') {
+        reportDeliveryError(api, `Prompt was submitted, but its delivery marker could not be saved: ${e.message || e}. Avoid rerunning this invocation.`);
+      }
+    }
+    return true;
+  } finally {
+    inFlight.delete(key);
   }
 }
 
@@ -251,9 +328,9 @@ function activate(context) {
     vscode.commands.registerCommand('quorumkit.submitAgentPrompt', () => tryInjectOnce())
   );
   // Fire and forget on startup
-  tryInjectOnce().catch(err => console.error('[QuorumKit] inject failed:', err));
+  tryInjectOnce().catch(err => reportDeliveryError(vscode, `Prompt injection failed: ${err.message || err}`));
 }
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, _submitPromptCore };
+module.exports = { activate, deactivate, _submitPromptCore, _tryInjectOnce: tryInjectOnce };

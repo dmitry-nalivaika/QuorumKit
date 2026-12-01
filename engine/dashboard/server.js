@@ -51,6 +51,48 @@ const DASHBOARD_DIR = __dirname;
 // contaminate the developer's real .apm-project.json config.
 const CONFIG_FILE   = process.env.QUORUMKIT_CONFIG_FILE
   || path.join(DASHBOARD_DIR, '.apm-project.json');
+const INVOCATION_CAPABILITY = crypto.randomBytes(32).toString('hex');
+const AGENT_SKILL_IDS = Object.freeze({
+  ba: 'ba', developer: 'dev', qa: 'qa', reviewer: 'reviewer',
+  architect: 'architect', devops: 'devops', security: 'security',
+  triage: 'triage', release: 'release', docs: 'docs',
+  techdebt: 'tech-debt', ot: 'ot-integration', twin: 'digital-twin',
+  compliance: 'compliance', incident: 'incident',
+});
+const AGENT_DISPLAY_NAMES = Object.freeze({
+  ba: 'BA Product Agent', developer: 'Developer Agent', qa: 'QA Test Agent',
+  reviewer: 'Reviewer Agent', architect: 'Architect Agent', devops: 'DevOps Agent',
+  security: 'Security Agent', triage: 'Triage Agent', release: 'Release Agent',
+  docs: 'Docs Agent', techdebt: 'Tech Debt Agent', ot: 'OT Integration Agent',
+  twin: 'Digital Twin Agent', compliance: 'Compliance Agent', incident: 'Incident Agent',
+});
+
+function getCanonicalAgentName(agentId) {
+  if (!Object.prototype.hasOwnProperty.call(AGENT_DISPLAY_NAMES, agentId)) {
+    throw Object.assign(new Error(`Unknown agentId: ${agentId}`), { code: 'UNKNOWN_AGENT_ID' });
+  }
+  return AGENT_DISPLAY_NAMES[agentId];
+}
+
+function hasInvocationCapability(candidate) {
+  if (typeof candidate !== 'string') return false;
+  const provided = Buffer.from(candidate);
+  const expected = Buffer.from(INVOCATION_CAPABILITY);
+  return provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
+}
+
+function isAllowedDashboardOrigin(origin) {
+  if (typeof origin !== 'string' || origin === 'null') return false;
+  try {
+    const parsed = new URL(origin);
+    const effectivePort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    return parsed.protocol === 'http:' &&
+      effectivePort === String(PORT) &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  } catch {
+    return false;
+  }
+}
 
 // ─── Shell PATH enrichment ────────────────────────────────────────────────────
 // When Node is launched by a script (not a login shell), $PATH is minimal.
@@ -312,23 +354,13 @@ end tell'`;
  * shell string, because VS Code must be opened via `open`/AppleScript, not
  * spawned as a child process.
  */
-function buildAgentCmd(agentId, cfg, agentName) {
-  // Normalise some IDs to skill folder names
-  const idToSkill = {
-    ba: 'ba', developer: 'dev', qa: 'qa', reviewer: 'reviewer',
-    architect: 'architect', devops: 'devops', security: 'security',
-    triage: 'triage', release: 'release', docs: 'docs',
-    techdebt: 'tech-debt', ot: 'ot-integration', twin: 'digital-twin',
-    compliance: 'compliance', incident: 'incident',
-  };
-
+function buildAgentCmd(agentId, cfg) {
   // SEC-HIGH-003: agentId must be in the known allowlist before any shell use.
-  if (!Object.prototype.hasOwnProperty.call(idToSkill, agentId)) {
+  if (!Object.prototype.hasOwnProperty.call(AGENT_SKILL_IDS, agentId)) {
     throw Object.assign(new Error(`Unknown agentId: ${agentId}`), { code: 'UNKNOWN_AGENT_ID' });
   }
-  // SEC-HIGH-003: agentName must not contain shell-special characters.
-  const safeAgentName = (agentName || agentId).replace(/[^a-zA-Z0-9 _\-]/g, '');
-  const skill = idToSkill[agentId] || agentId;
+  const safeAgentName = getCanonicalAgentName(agentId);
+  const skill = AGENT_SKILL_IDS[agentId];
   const agentFileName =
     skill === 'ba'              ? 'ba-product-agent.md'       :
     skill === 'dev'             ? 'developer-agent.md'        :
@@ -984,7 +1016,10 @@ async function handleRequest(req, res) {
   // ── POST /api/invoke ────────────────────────────────────────────
   if (method === 'POST' && url.pathname === '/api/invoke') {
     const body = await readBody(req);
-    const { agentId, agentName, mode = 'background' } = body;
+    if (!hasInvocationCapability(req.headers['x-quorumkit-invocation-capability'])) {
+      json(res, 403, { error: 'Dashboard invocation capability required' }); return;
+    }
+    const { agentId, mode = 'background' } = body;
     if (!agentId) { json(res, 400, { error: 'agentId required' }); return; }
     // FR-001: extract pipeline_id; accept only digit strings to prevent path-traversal.
     const pipelineId = (typeof body.pipeline_id === 'string' && /^\d+$/.test(body.pipeline_id))
@@ -993,7 +1028,7 @@ async function handleRequest(req, res) {
     const cfg = loadConfig();
     let result;
     try {
-      result = await invokeAgent(agentId, agentName || agentId, cfg, mode, pipelineId);
+      result = await invokeAgent(agentId, cfg, mode, pipelineId);
     } catch (err) {
       if (err.code === 'UNKNOWN_AGENT_ID') { json(res, 400, { error: err.message }); return; }
       throw err;
@@ -1004,7 +1039,10 @@ async function handleRequest(req, res) {
   // ── POST /api/terminal ─────────────────────────────────────────
   if (method === 'POST' && url.pathname === '/api/terminal') {
     const body = await readBody(req);
-    const { agentId, agentName } = body;
+    if (!hasInvocationCapability(req.headers['x-quorumkit-invocation-capability'])) {
+      json(res, 403, { error: 'Dashboard invocation capability required' }); return;
+    }
+    const { agentId } = body;
     if (!agentId) { json(res, 400, { error: 'agentId required' }); return; }
     // FR-005: extract pipeline_id for worktree resolution
     const termPipelineId = (typeof body.pipeline_id === 'string' && /^\d+$/.test(body.pipeline_id))
@@ -1012,8 +1050,10 @@ async function handleRequest(req, res) {
 
     const cfg = loadConfig();
     let cmd;
+    let trustedAgentName;
     try {
-      cmd = buildAgentCmd(agentId, cfg, agentName || agentId);
+      cmd = buildAgentCmd(agentId, cfg);
+      trustedAgentName = getCanonicalAgentName(agentId);
     } catch (err) {
       if (err.code === 'UNKNOWN_AGENT_ID') { json(res, 400, { error: err.message }); return; }
       throw err;
@@ -1024,30 +1064,33 @@ async function handleRequest(req, res) {
       // FR-004: resolve worktree path and override workDir in sentinel
       const { worktreePath: copilotWorktree } = await resolveWorktreePath(termPipelineId, cfg, agentId);
       const copilotCmd = { ...cmd, workDir: copilotWorktree };
-      broadcast('log', { agentId, level: 'info', msg: `Opening VS Code for ${agentName}…` });
+      broadcast('log', { agentId, level: 'info', msg: `Opening VS Code for ${trustedAgentName}…` });
       broadcast('agentStatus', { agentId, status: 'running' });
-      await handleCopilotInvoke(agentId, agentName || agentId, copilotCmd, termPipelineId);
+      await handleCopilotInvoke(agentId, copilotCmd, termPipelineId);
       json(res, 200, { ok: true, mode: 'copilot' }); return;
     }
 
     // FR-005: resolve worktree path for non-Copilot terminal launch
     const { worktreePath: termCwd } = await resolveWorktreePath(termPipelineId, cfg, agentId);
-    const termCmd = buildTerminalCmd(cfg.terminalApp, termCwd, cmd, `QuorumKit — ${agentName}`);
+    const termCmd = buildTerminalCmd(cfg.terminalApp, termCwd, cmd, `QuorumKit — ${trustedAgentName}`);
     exec(termCmd, { env: spawnEnv() }, (err) => {
       if (err) {
         broadcast('log', { agentId, level: 'error', msg: `Failed to open terminal: ${err.message}` });
       } else {
-        broadcast('log', { agentId, level: 'success', msg: `Opened terminal for ${agentName}` });
+        broadcast('log', { agentId, level: 'success', msg: `Opened terminal for ${trustedAgentName}` });
       }
     });
 
-    broadcast('log', { agentId, level: 'info', msg: `Launching native terminal for ${agentName}…` });
+    broadcast('log', { agentId, level: 'info', msg: `Launching native terminal for ${trustedAgentName}…` });
     json(res, 200, { ok: true, terminalApp: cfg.terminalApp }); return;
   }
 
   // ── POST /api/stop ─────────────────────────────────────────────
   if (method === 'POST' && url.pathname === '/api/stop') {
     const body = await readBody(req);
+    if (!hasInvocationCapability(req.headers['x-quorumkit-invocation-capability'])) {
+      json(res, 403, { error: 'Dashboard invocation capability required' }); return;
+    }
     const { agentId } = body;
     const info = running.get(agentId);
     if (!info) { json(res, 404, { error: 'Not running' }); return; }
@@ -1161,7 +1204,7 @@ async function handleRequest(req, res) {
 
 // ─── Copilot invoke (open VS Code + write context file) ──────────────────────
 /**
- * Package and install the apm-copilot-bridge extension into the user's normal
+ * Package and install the quorumkit-copilot-bridge extension into the user's normal
  * VS Code, so that on every workspace open it can read .copilot-agent-context.md
  * and submit the prompt to Copilot Chat automatically.
  *
@@ -1176,7 +1219,7 @@ async function handleRequest(req, res) {
 function ensureBridgeExtensionInstalled(codeBin, agentId) {
   if (!codeBin) throw new Error('no code shim');
 
-  const extDir   = path.join(DASHBOARD_DIR, 'extensions', 'apm-copilot-bridge');
+  const extDir   = path.join(DASHBOARD_DIR, 'extensions', 'quorumkit-copilot-bridge');
   const pkgPath  = path.join(extDir, 'package.json');
   if (!fs.existsSync(pkgPath)) throw new Error('bridge extension folder missing');
 
@@ -1188,7 +1231,7 @@ function ensureBridgeExtensionInstalled(codeBin, agentId) {
   try {
     if (fs.existsSync(flagFile) &&
         fs.readFileSync(flagFile, 'utf8').trim() === version) {
-      return;
+      return true;
     }
   } catch { /* keep going */ }
 
@@ -1257,19 +1300,25 @@ function ensureBridgeExtensionInstalled(codeBin, agentId) {
 
   try { fs.writeFileSync(flagFile, version, 'utf8'); } catch { /* */ }
   broadcast('log', { agentId, level: 'success',
-    msg: `Installed apm-copilot-bridge v${version} into VS Code` });
+    msg: `Installed ${pkg.name} v${version} into VS Code` });
+  return true;
 }
 
 /**
  * For GitHub Copilot, we can't pipe output from VS Code.
  * Instead we:
- *  1. Write a temporary .copilot-agent-context.md into the project root
+ *  1. Write an invocation-specific Copilot context file next to its workspace
  *     containing the agent's SKILL.md + a ready-to-paste Copilot Chat prompt
  *  2. Open VS Code at the project folder (via `open -a` or the `code` shim)
- *  3. Broadcast instructions to the console telling the user what to do next
+ *  3. Report installation and launch status, including recovery guidance on failure
  */
-async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = null) {
+async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
+  const trustedAgentName = getCanonicalAgentName(agentId);
   const { workDir, skillFile, agentFile } = sentinel;
+  const invocationId = `${agentId}-${crypto.randomUUID()}`;
+  const wsDir = path.join(workDir, '.apm-workspaces');
+  const wsFile = path.join(wsDir, `${invocationId}.code-workspace`);
+  const contextPath = path.join(wsDir, `${invocationId}.copilot-agent-context.md`);
 
   // Relative path inside the consumer project — Copilot reads the locally
   // installed copy rather than receiving the full content inline.
@@ -1278,7 +1327,6 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
   // Full content kept only for the human-readable reference section below.
   const agentDef = fs.existsSync(agentFile) ? fs.readFileSync(agentFile, 'utf8') : '';
   const skillDef = fs.existsSync(skillFile)  ? fs.readFileSync(skillFile, 'utf8')  : '';
-  const contextPath = path.join(workDir, '.copilot-agent-context.md');
 
   // Prompt: tell the agent who it is, point it at its role file,
   // then explicitly ask it to greet and wait — not start autonomous work.
@@ -1289,7 +1337,7 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
     ? `\n\n**Pipeline context:** You are working on GitHub Issue #${pipelineId}. Your \`pipeline_id\` is \`${pipelineId}\`. Keep all work scoped to this feature.`
     : '';
   const chatPrompt = [
-    `You are acting as the **${agentName}**.${pipelineCtxLine}`,
+    `You are acting as the **${trustedAgentName}**.${pipelineCtxLine}`,
     ``,
     `Read your role definition from \`${agentRelPath}\`.`,
     ``,
@@ -1299,7 +1347,7 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
   ].join('\n');
 
   const contextContent = [
-    `# QuorumKit Agent Context — ${agentName}`,
+    `# QuorumKit Agent Context — ${trustedAgentName}`,
     ...(pipelineId ? [`> Pipeline: Issue #${pipelineId}`] : []),
     `> Auto-generated by QuorumKit Orchestrator. Paste the prompt below into **Agent mode** Copilot Chat (not Ask mode).`,
     '',
@@ -1316,7 +1364,15 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
     skillDef || '_instructions file not found_',
   ].join('\n');
 
-  try { fs.writeFileSync(contextPath, contextContent, 'utf8'); } catch { /* non-fatal */ }
+  try {
+    fs.mkdirSync(wsDir, { recursive: true });
+    fs.writeFileSync(contextPath, contextContent, 'utf8');
+  } catch (e) {
+    broadcast('log', { agentId, level: 'error',
+      msg: `Failed to write Copilot prompt context for ${invocationId}: ${e.message}` });
+    broadcast('agentStatus', { agentId, status: 'error' });
+    return false;
+  }
 
   // ── Find the right VS Code .app ────────────────────────────────────────────
   const cfg2 = loadConfig();
@@ -1382,13 +1438,13 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
   // Approach:
   //   • Use the user's already-running, already-signed-in VS Code (no custom
   //     --user-data-dir, so Copilot login is reused automatically).
-  //   • Write a UNIQUE per-agent <agentId>-<ts>.code-workspace into
+  //   • Write a UNIQUE per-invocation workspace and prompt context into
   //     <project>/.apm-workspaces/. VS Code de-duplicates windows by
   //     workspace identity (not by folder), so a unique workspace file
   //     guarantees a brand-new window every click.
   //   • Launch via `open -a <App> <workspace-file>`. LaunchServices routes
   //     it to the running VS Code, which honors the new-workspace request.
-  //   • Auto-install the apm-copilot-bridge extension once into the user's
+  //   • Auto-install the quorumkit-copilot-bridge extension once into the user's
   //     normal VS Code so it can submit the prompt to Copilot Chat
   //     automatically when the new window finishes loading.
 
@@ -1400,23 +1456,27 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
 
   // 1) Make sure the bridge extension is installed in the user's normal VS Code.
   const codeBin = shimFor(vscodeAppPath) || resolveBin('code');
+  let bridgeInstalled = false;
   try {
-    ensureBridgeExtensionInstalled(codeBin, agentId);
+    bridgeInstalled = ensureBridgeExtensionInstalled(codeBin, agentId);
   } catch (e) {
-    broadcast('log', { agentId, level: 'warn',
-      msg: `Bridge extension install skipped: ${e.message}` });
+    broadcast('log', { agentId, level: 'error',
+      msg: `Copilot bridge installation failed: ${e.message}. Ensure VS Code's \`code\` command is available, then invoke the agent again.` });
   }
 
-  // 2) Write a unique per-agent .code-workspace so VS Code opens a NEW window.
-  const wsDir  = path.join(workDir, '.apm-workspaces');
-  try { fs.mkdirSync(wsDir, { recursive: true }); } catch { /* */ }
-  const wsFile = path.join(wsDir, `${agentId}-${Date.now()}.code-workspace`);
+  // 2) Write the unique per-invocation workspace so VS Code opens a NEW window.
   const wsJson = {
     folders: [{ path: '..' }],
     settings: { 'workbench.startupEditor': 'none' },
   };
-  try { fs.writeFileSync(wsFile, JSON.stringify(wsJson, null, 2), 'utf8'); }
-  catch (e) { broadcast('log', { agentId, level: 'warn', msg: `workspace write failed: ${e.message}` }); }
+  try {
+    fs.writeFileSync(wsFile, JSON.stringify(wsJson, null, 2), 'utf8');
+  } catch (e) {
+    broadcast('log', { agentId, level: 'error',
+      msg: `Failed to create Copilot workspace ${path.relative(workDir, wsFile)}: ${e.message}` });
+    broadcast('agentStatus', { agentId, status: 'error' });
+    return false;
+  }
 
   // 3) Launch the new window via LaunchServices on macOS, or `code` elsewhere.
   let launched = false;
@@ -1461,15 +1521,21 @@ async function handleCopilotInvoke(agentId, agentName, sentinel, pipelineId = nu
   broadcast('log', { agentId, level: 'info', msg: `Workspace: ${path.relative(workDir, wsFile)}` });
 
   const rel = path.relative(workDir, contextPath);
-  broadcast('log', { agentId, level: 'system',  msg: `▶ INVOKE  ${agentName}  [Copilot mode]` });
-  broadcast('log', { agentId, level: 'success', msg: `✓ Opening VS Code (${vscodeAppName}) → ${path.basename(workDir)}` });
+  broadcast('log', { agentId, level: 'system',  msg: `▶ INVOKE  ${trustedAgentName}  [Copilot mode]` });
+  broadcast('log', { agentId, level: launched ? 'success' : 'error',
+    msg: launched
+      ? `✓ Opening VS Code (${vscodeAppName}) → ${path.basename(workDir)}`
+      : 'Could not launch VS Code; install the VS Code \`code\` command and invoke the agent again.' });
   broadcast('log', { agentId, level: 'info',    msg: `Context file written: ${rel}` });
-  broadcast('log', { agentId, level: 'info',    msg: 'Bridge extension will auto-submit the prompt to Copilot Chat.' });
-  broadcast('agentStatus', { agentId, status: 'done' });
+  if (bridgeInstalled && launched) {
+    broadcast('log', { agentId, level: 'info',
+      msg: 'Copilot bridge is installed and will attempt automatic prompt delivery when the workspace opens.' });
+  }
+  broadcast('agentStatus', { agentId, status: launched && bridgeInstalled ? 'done' : 'error' });
   // Animate the board: queue → wip → done so the user sees a real transition,
   // matching the Claude/shell flow even though Copilot hands off to VS Code.
   const cardId = ++seq;
-  kanbanAdd('todo', { id: cardId, agentId, agent: agentName, title: `${agentName}: queued` });
+  kanbanAdd('todo', { id: cardId, agentId, agent: trustedAgentName, title: `${trustedAgentName}: queued` });
   setTimeout(() => kanbanMove({ id: cardId }, 'wip'),  150);
   setTimeout(() => kanbanMove({ id: cardId }, 'done'), 1200);
 }
@@ -1497,10 +1563,11 @@ async function resolveWorktreePath(pipelineId, cfg, agentId) {
   return { worktreePath: cfg.localPath, found: false };
 }
 
-async function invokeAgent(agentId, agentName, cfg, mode, pipelineId = null) {
+async function invokeAgent(agentId, cfg, mode = 'background', pipelineId = null) {
+  const trustedAgentName = getCanonicalAgentName(agentId);
   // If already running, return current status
   if (running.has(agentId)) {
-    return { ok: false, error: `${agentName} is already running`, agentId };
+    return { ok: false, error: `${trustedAgentName} is already running`, agentId };
   }
 
   if (!cfg.localPath) {
@@ -1511,24 +1578,24 @@ async function invokeAgent(agentId, agentName, cfg, mode, pipelineId = null) {
   // FR-002: resolve the worktree path early so both Copilot and shell paths use it
   const { worktreePath } = await resolveWorktreePath(pipelineId, cfg, agentId);
 
-  const cmd = buildAgentCmd(agentId, cfg, agentName);
+  const cmd = buildAgentCmd(agentId, cfg);
 
   // ── Copilot: no background process — open VS Code + write context file ──
   if (cmd && typeof cmd === 'object' && cmd.__copilot) {
     // FR-004: override workDir in the sentinel so VS Code opens the worktree
     const copilotCmd = { ...cmd, workDir: worktreePath };
     broadcast('agentStatus', { agentId, status: 'running' });
-    await handleCopilotInvoke(agentId, agentName, copilotCmd, pipelineId);
+    await handleCopilotInvoke(agentId, copilotCmd, pipelineId);
     return { ok: true, agentId, mode: 'copilot' };
   }
 
   const pipelineLabel = pipelineId ? ` [issue #${pipelineId}]` : '';
-  broadcast('log', { agentId, level: 'system', msg: `▶ INVOKE  ${agentName}${pipelineLabel}` });
+  broadcast('log', { agentId, level: 'system', msg: `▶ INVOKE  ${trustedAgentName}${pipelineLabel}` });
   broadcast('log', { agentId, level: 'info',   msg: `$ ${cmd.slice(0, 80)}${cmd.length > 80 ? '…' : ''}` });
   broadcast('agentStatus', { agentId, status: 'running' });
   const wipCardId = ++seq;
-  kanbanAdd('wip', { id: wipCardId, agentId, agent: agentName,
-    title: `${agentName}: running${pipelineLabel}` });
+  kanbanAdd('wip', { id: wipCardId, agentId, agent: trustedAgentName,
+    title: `${trustedAgentName}: running${pipelineLabel}` });
 
   // FR-003: inject pipeline_id so Claude and shell agents can read it
   const procEnv = pipelineId
@@ -1545,7 +1612,7 @@ async function invokeAgent(agentId, agentName, cfg, mode, pipelineId = null) {
   const info = {
     pid: proc.pid,
     proc,
-    agent: agentName,
+    agent: trustedAgentName,
     startedAt: Date.now(),
     status: 'running',
     log: [],
@@ -1574,7 +1641,7 @@ async function invokeAgent(agentId, agentName, cfg, mode, pipelineId = null) {
     broadcast('agentStatus', { agentId, status });
     kanbanMove({ id: wipCardId }, status === 'done' ? 'done' : 'todo');
     broadcast('log', { agentId, level: status === 'done' ? 'success' : 'error',
-      msg: status === 'done' ? `✅ ${agentName} finished (exit 0)` : `❌ ${agentName} exited with code ${code}` });
+      msg: status === 'done' ? `✅ ${trustedAgentName} finished (exit 0)` : `❌ ${trustedAgentName} exited with code ${code}` });
     // FR-009: remove from process registry on exit
     global._agentProcesses && global._agentProcesses.delete(agentId);
     // Remove from running map after a delay so the UI can read final status
@@ -1601,7 +1668,12 @@ server.on('error', (e) => {
   process.exit(1);
 });
 
-wss = new WebSocketServer({ server });
+wss = new WebSocketServer({
+  server,
+  verifyClient: (info, done) => {
+    done(isAllowedDashboardOrigin(info.origin), 403, 'Forbidden origin');
+  },
+});
 // Swallow wss-level errors (the server error handler above covers the real ones)
 wss.on('error', () => {});
 
@@ -1611,6 +1683,7 @@ wss.on('connection', (ws) => {
   running.forEach((v, k) => { statuses[k] = { status: v.status, startedAt: v.startedAt }; });
   ws.send(JSON.stringify({
     type: 'hello',
+    capability: INVOCATION_CAPABILITY,
     statuses,
     config: loadConfig(),
     kanban: kanbanCards.slice(),  // replay recent board state to reload-resilient clients
@@ -1619,9 +1692,14 @@ wss.on('connection', (ws) => {
   ws.on('message', async (raw) => {
     try {
       const msg = JSON.parse(raw.toString());
+      if ((msg.type === 'invoke' || msg.type === 'stop') &&
+          !hasInvocationCapability(msg.capability)) {
+        ws.close(1008, 'Dashboard invocation capability required');
+        return;
+      }
       if (msg.type === 'invoke') {
         const cfg = loadConfig();
-        await invokeAgent(msg.agentId, msg.agentName, cfg, 'background');
+        await invokeAgent(msg.agentId, cfg, 'background');
       }
       if (msg.type === 'stop') {
         const info = running.get(msg.agentId);
