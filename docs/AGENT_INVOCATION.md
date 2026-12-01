@@ -117,7 +117,7 @@ on:
 **Key points**:
 - `issues.labeled` triggers pipeline entry (e.g., when `triaged` label is added)
 - `issue_comment.created` triggers transition logic (when agent posts `apm-msg`)
-- `workflow_run.completed` triggers schema-v1 pipelines (legacy, being phased out)
+- `workflow_run.completed` resumes dispatched agents and applies their current pipeline outcome
 
 ### 2. Orchestrator Entry Point
 
@@ -235,15 +235,16 @@ on:
    ```
 3. If override exists, use it; otherwise use `default_runtime`:
    ```yaml
-   default_runtime: copilot-default
+   default_runtime: azure-foundry-standard
    ```
 4. Look up runtime configuration:
    ```yaml
    runtimes:
-     copilot-default:
-       kind: copilot
-       endpoint: https://models.github.ai/inference
-       credential_ref: GITHUB_TOKEN
+     azure-foundry-standard:
+       kind: azure-openai
+       endpoint: https://your-resource.services.ai.azure.com/openai/v1/responses
+       credential_ref: AZURE_OPENAI_API_KEY
+       model: your-model-deployment
    ```
 
 **Result**: Agent slug → runtime name → runtime kind (copilot, claude, azure-openai)
@@ -402,25 +403,26 @@ The BA/Product Agent owns requirements specification...
 
 ## Dual Runtime (Claude vs. Copilot)
 
-### How QuorumKit Supports Two LLM Providers
+### How QuorumKit Supports Multiple LLM Providers
 
 **Why Two Runtimes?**
-- **Copilot**: Free for public repos, uses GitHub Models API
+- **Copilot**: Runs Copilot-compatible agent workflows, with runtime and credential configuration in `src/runtimes.yml`
 - **Claude**: Anthropic's Claude API (requires API key), higher quality for complex tasks
 - **Azure OpenAI**: Enterprise option (requires Azure AI Foundry deployment)
 
 **Configuration** (`src/runtimes.yml`):
 ```yaml
-default_runtime: copilot-default  # Global default
+default_runtime: azure-foundry-standard  # Global default
 
 agent_defaults:
   architect-agent: azure-foundry-standard  # Override for specific agents
 
 runtimes:
-  copilot-default:
-    kind: copilot
-    endpoint: https://models.github.ai/inference
-    credential_ref: GITHUB_TOKEN
+  azure-foundry-standard:
+    kind: azure-openai
+    endpoint: https://your-resource.services.ai.azure.com/openai/v1/responses
+    credential_ref: AZURE_OPENAI_API_KEY
+    model: your-model-deployment
   
   claude-default:
     kind: claude

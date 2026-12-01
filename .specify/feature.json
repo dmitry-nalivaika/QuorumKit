@@ -1,9 +1,9 @@
 {
-  "feature_directory": "specs/325-dashboard-copilot-initial-prompt",
-  "issue": 325,
-  "slug": "dashboard-copilot-initial-prompt",
-  "spec_dir": "specs/325-dashboard-copilot-initial-prompt",
-  "branch": "325-dashboard-copilot-initial-prompt",
+  "feature_directory": "specs/129-distribute-the-agentic-dev-runner-to-tem",
+  "issue": 129,
+  "slug": "distribute-the-agentic-dev-runner-to-tem",
+  "spec_dir": "specs/129-distribute-the-agentic-dev-runner-to-tem",
+  "branch": "129-distribute-the-agentic-dev-runner-to-tem",
   "status": "draft",
   "updated": "2026-12-01"
 }

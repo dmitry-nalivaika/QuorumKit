@@ -19,6 +19,7 @@ Versioning: [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 
 ### 🔄 Changed
 
+- **The tool-using Developer runner is distributed to Copilot and dual-runtime consumers** (#129). Initialization now installs `.github/scripts/dev-agent-runner.cjs`, `agent-report.cjs`, and the complete project-local support set. Re-running initialization preserves hand-edited files and reports skipped files. The distributed and self-host Developer workflows are byte-identical, and mirror verification detects support-script drift.
 - **Bug-fix pipeline now starts with a BA step** (#377, [ADR-377](docs/architecture/adr-377-bug-fix-pipeline-spec-gate.md)). `bug-fix-pipeline.yml` is `ba → dev → qa → reviewer`. The Developer Agent refuses to start without `specs/NNN-*/spec.md` (Constitution §III), and the old `dev → qa → reviewer` chain had nothing that wrote one, so every `type:bug` issue stopped at `dev` (seen on #376 and #377). The BA Agent gets a short bug-fix spec format (Template C) for `type:bug`. **MINOR, non-breaking.**
 - `dev` and `reviewer` `spec_gap` now route to `ba` (was a `dev` self-loop for `dev`); `ba` `spec_gap`/`needs-human` repeat `ba`, as in the feature pipeline.
 - The Developer Agent now reports a missing spec as `spec_gap` (not `blocker`) so the Orchestrator can route it. It still never writes or skips a spec.

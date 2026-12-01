@@ -152,6 +152,27 @@ The dashboard webhook authentication identifiers have been renamed:
 
 ---
 
+## Developer runner distribution — Issue #129
+
+The Developer workflow is now distributed with the same tool-using runner used
+by QuorumKit's self-host workflows:
+
+- Re-run `bash /path/to/quorumkit/scripts/init.sh --ai=copilot` or
+  `--ai=both` to install `.github/scripts/dev-agent-runner.cjs`,
+  `.github/scripts/agent-report.cjs`, and the remaining project-local runner
+  support scripts.
+- Existing files are preserved; re-running initialization reports and skips
+  any hand-edited runner or support file.
+- Distributed workflows invoke only `.github/scripts/` files inside the
+  consumer repository and do not require a QuorumKit source checkout.
+- The self-host and distributed Developer workflows now use the same runner
+  and mirror check M10 detects future support-script drift.
+
+No migration is required for projects that do not use the Copilot Developer
+workflow. Existing projects adopt the runner by re-running the initializer.
+
+---
+
 ## [3.2.0] — Issue #283 (additive only, no migration required)
 
 Issue #283 packaged the dashboard server/UI and the local-pipeline scripts

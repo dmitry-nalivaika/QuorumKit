@@ -344,7 +344,7 @@ Click **Save & Connect** to apply. The server writes the configuration to `engin
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│ 🏭 QuorumKit            ● 0 active  15 agents  v2.0.0  ⚙  `      │  ← topbar
+│ 🏭 QuorumKit            ● 0 active  15 agents  v3.4.0  ⚙  `      │  ← topbar
 ├────────────────────────────────────────────────────────────────────┤
 │ 🔍 Search…   All agents  🌐 Universal  🏭 Industrial        15 ag │  ← toolbar
 ├─────────────────── agent grid (scrollable) ────────────────────────┤
@@ -368,7 +368,7 @@ Click **Save & Connect** to apply. The server writes the configuration to `engin
 | **● live** (green) | WebSocket connected to server — real invocations available |
 | **● offline** (amber) | Server not running — simulation mode only |
 | **0 active** | Number of agents currently running |
-| **v2.0.0** | QuorumKit version |
+| **v3.4.0** | QuorumKit version |
 | **⚙** | Opens Settings modal |
 | **`** (backtick) | Toggles the bottom drawer (also: press the backtick key) |
 

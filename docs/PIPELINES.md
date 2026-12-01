@@ -63,7 +63,7 @@ database and is fully restartable from any point.
 
 - `.github/workflows/orchestrator.yml` — the GitHub Actions entry point
 - `src/pipelines/feature-pipeline.yml`, `bug-fix-pipeline.yml`, `release-pipeline.yml` — three ready-to-use v2 pipelines
-- `src/runtimes.yml` — runtime registry (Claude and Copilot enabled by default)
+- `src/runtimes.yml` — runtime registry (Azure Foundry is the shipped default; Claude and Copilot runtimes are also configurable)
 - `src/agent-identities.yml` — maps GitHub login names to agent slugs (FR-013)
 
 See [INIT.md](INIT.md) for the full setup guide.
@@ -159,7 +159,9 @@ transitions:
 
 ### Allowed `outcome` values
 
-`docs/AGENT_PROTOCOL.md` is the single source of truth for valid outcomes:
+`docs/AGENT_PROTOCOL.md` is the single source of truth for valid outcomes.
+The actual JSON Schema in `engine/orchestrator/schemas/apm-msg.schema.json`
+contains this same enum:
 
 | Outcome | Meaning |
 |---------|---------|
@@ -167,6 +169,7 @@ transitions:
 | `fail` | Step found issues; rework required |
 | `blocker` | Hard blocker; cannot proceed without human resolution |
 | `spec_gap` | Specification is incomplete or ambiguous |
+| `spec-ready` | BA workflow published a completed specification and PR |
 | `timeout` | Step did not complete within `timeout_minutes` |
 | `needs-human` | Agent requires human judgment to continue |
 | `runtime-error` | Unhandled error in the agent's execution environment |
@@ -201,7 +204,7 @@ The QA suite found 2 regressions and a missing acceptance criterion.
   "runId": "550e8400-e29b-41d4-a716-446655440000",  // matches the run initiated by the Orchestrator
   "step": "qa",                                       // must match the currently active step
   "agent": "qa-agent",
-  "iteration": 1,                                     // increments on each backward-edge rework cycle
+  "iteration": 1,                                     // identifies this step occurrence on the active run
   "outcome": "fail",
   "summary": "2 regressions in cart checkout; missing AC for guest flow.",
   "payload": { "failed_tests": ["cart.spec.ts:42", "guest.spec.ts:17"] }
@@ -212,8 +215,9 @@ The QA suite found 2 regressions and a missing acceptance criterion.
 When a new comment arrives, the Orchestrator:
 
 1. **Verifies identity** — confirms the comment author's login is mapped to the
-   active step's agent in `src/agent-identities.yml` (FR-013). Comments from
-   unmapped logins are silently ignored.
+   active step's agent in `src/agent-identities.yml` (FR-013). Ordinary comments
+   from unmapped logins are ignored; a mapped wrong agent that posts an `apm-msg`
+   fence is treated as a protocol violation.
 2. **Validates the message** — checks the JSON against `apm-msg.schema.json`.
    Malformed or mismatched messages produce a `protocol-violation` audit entry.
 3. **Resolves the transition** — looks up `(currentStep, outcome)` in the
@@ -238,33 +242,29 @@ precedence order:
 3. `default_runtime` — the global fallback
 
 ```yaml
-default_runtime: copilot-default   # used when no step or agent override matches
+default_runtime: azure-foundry-standard   # used when no step or agent override matches
 
 # Per-agent defaults (FR-008). Override here to use Claude for specific agents.
 # Example: qa-agent: claude-default
 agent_defaults: {}
 
 runtimes:
-  copilot-default:
-    kind: copilot                  # GitHub Models default
-    endpoint: https://models.github.ai/inference
-    credential_ref: GITHUB_TOKEN   # referenced by name; the Orchestrator reads process.env at runtime
+  azure-foundry-standard:
+    kind: azure-openai
+    endpoint: https://your-resource.services.ai.azure.com/openai/v1/responses
+    credential_ref: AZURE_OPENAI_API_KEY
+    model: your-model-deployment
 
   claude-default:
     kind: claude
     endpoint: https://api.anthropic.com/v1
     credential_ref: ANTHROPIC_API_KEY
-
-  # Optional: route agents to your own Azure AI Foundry / Azure OpenAI
-  # deployment instead of the shared default (ADR-332). Requires an
-  # `AZURE_OPENAI_API_KEY` GitHub Actions secret.
-  azure-foundry-standard:
-    kind: azure-openai
-    endpoint: https://<resource>.openai.azure.com/openai/deployments/<deployment>
-    credential_ref: AZURE_OPENAI_API_KEY
-    model: <deployment-name>
-    parameters: { api_version: "2024-10-21" }
 ```
+
+The shipped registry uses Azure Foundry as `default_runtime`.
+`copilot-default` remains in the registry for explicitly configured deployments,
+but it uses a deprecated endpoint and should not be selected as a current default.
+For Azure Foundry configuration examples, see [AZURE_FOUNDRY_GUIDE.md](AZURE_FOUNDRY_GUIDE.md).
 
 `claude`, `copilot`, and `azure-openai` are **enabled** kinds ([ADR-005],
 [ADR-332]). `bedrock`, `ollama`, and `custom` remain **reserved** — the
@@ -342,8 +342,9 @@ The Docs Agent normally reviews one merged change. The scheduled audit complemen
 
 ## CI gates
 
-All four checks are required status checks on `main`, wired into
-`.github/workflows/quality.yml`:
+The core pipeline checks are wired into `.github/workflows/quality.yml`.
+The exact status-check names and branch-protection policy are repository settings;
+do not rely on a prose count as a substitute for branch protection.
 
 | Check | Command | Enforces |
 |-------|---------|----------|
@@ -352,10 +353,19 @@ All four checks are required status checks on `main`, wired into
 | `orchestrator-tests` | `cd engine/orchestrator && npm test`                  | FR-023 — unit + integration tests |
 | `verify-mirror`      | `bash scripts/verify-mirror.sh`                       | [ADR-006] — `src/` is canonical |
 
-Run all four locally with:
+Run the repository quality gate locally with:
 
 ```zsh
 bash scripts/quality-check.sh
+```
+
+Run the pipeline-specific checks directly when changing pipeline YAML:
+
+```zsh
+node engine/orchestrator/pipeline-validator-cli.js src/pipelines
+node engine/orchestrator/regulation-lint.js
+bash src/scripts/verify-mirror.sh
+cd engine/orchestrator && npm test
 ```
 
 ---

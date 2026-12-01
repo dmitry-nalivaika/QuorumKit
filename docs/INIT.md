@@ -64,6 +64,7 @@ safe to re-run on an existing project.
 | `alert-to-issue.yml` (always) | ✓ | ✓ | ✓ | ✓ |
 | PR template, issue templates | ✓ | ✓ | ✓ | ✓ |
 | `.specify/` via `specify-cli` | ✓ | — | ✓ | ✓ |
+| `.github/scripts/dev-agent-runner.cjs` and runner support scripts | — | ✓ | ✓ | ✓ |
 
 ---
 

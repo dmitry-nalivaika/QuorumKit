@@ -1,7 +1,7 @@
 # Azure AI Foundry Runtime Guide
 
 Route agent pipelines to your own **Azure AI Foundry / Azure OpenAI** deployment
-instead of the shared `copilot-default` runtime — a predictable, maintainer-controlled
+instead of a deprecated or alternative provider — a predictable, maintainer-controlled
 LLM provider with per-agent, cost-aware model selection (Issue #332, [ADR-332][ADR-332]).
 
 This is entirely a **configuration change** in `src/runtimes.yml` — no code
@@ -11,9 +11,9 @@ changes, schema changes, or pipeline YAML edits are required.
 
 ## Why
 
-| Shared default (`copilot-default`) | Your own Azure AI Foundry runtime |
+| Shared/alternative runtime | Your own Azure AI Foundry runtime |
 |---|---|
-| Routes through GitHub Models — shared, rate-limited, no per-project SLA | Your own Azure subscription — dedicated quota, predictable latency |
+| Provider availability and quota vary by runtime | Your own Azure subscription — dedicated quota, predictable latency |
 | One model for every agent | Different deployments per agent (e.g. a cheap model for `triage-agent`, a stronger one for `dev-agent`) |
 | No cost control | You choose model tier per agent for cost/capability trade-offs |
 
@@ -120,20 +120,20 @@ runtimes:
 
   azure-foundry-standard:
     kind: azure-openai
-    endpoint: https://<resource>.openai.azure.com/openai/deployments/<deployment>
+    endpoint: https://<resource>.services.ai.azure.com/openai/v1/responses
     credential_ref: AZURE_OPENAI_API_KEY
     model: <deployment-name>
-    parameters: { api_version: "2024-10-21" }
+    parameters: { api_version: "2026-01-14" }
 ```
 
-Replace `<resource>`, `<deployment>`, and `<deployment-name>` with the values
+Replace `<resource>` and `<deployment-name>` with the values
 from Step 1. `endpoint` and `model` must match exactly what you deployed —
 the Orchestrator validates the endpoint against this file before dispatch
 ([ADR-332][ADR-332] §7).
 
-`src/runtimes.yml` already ships with commented-out `azure-foundry-mini` /
-`azure-foundry-standard` examples — uncomment and adjust them instead of
-retyping from scratch.
+`src/runtimes.yml` already ships with an active `azure-foundry-standard`
+runtime entry. Add an optional `azure-foundry-mini` entry if you deploy a
+smaller model, then assign it through `agent_defaults`.
 
 ---
 
@@ -143,7 +143,7 @@ By default every agent uses `default_runtime`. To route specific agents to
 your Azure deployment, add entries to `agent_defaults`:
 
 ```yaml
-default_runtime: copilot-default
+default_runtime: azure-foundry-standard
 
 agent_defaults:
   triage-agent: azure-foundry-mini       # cheap/fast model for high-frequency, low-stakes work
@@ -155,17 +155,17 @@ agent_defaults:
 runtimes:
   azure-foundry-mini:
     kind: azure-openai
-    endpoint: https://<resource>.openai.azure.com/openai/deployments/gpt-4o-mini
+    endpoint: https://<resource>.services.ai.azure.com/openai/v1/responses
     credential_ref: AZURE_OPENAI_API_KEY
     model: gpt-4o-mini
-    parameters: { api_version: "2024-10-21" }
+    parameters: { api_version: "2026-01-14" }
 
   azure-foundry-standard:
     kind: azure-openai
-    endpoint: https://<resource>.openai.azure.com/openai/deployments/gpt-4o
+    endpoint: https://<resource>.services.ai.azure.com/openai/v1/responses
     credential_ref: AZURE_OPENAI_API_KEY
     model: gpt-4o
-    parameters: { api_version: "2024-10-21" }
+    parameters: { api_version: "2026-01-14" }
 ```
 
 To switch **all** agents to Azure instead of just a few, set
@@ -207,7 +207,7 @@ do not point `credential_ref` at anything else — it will silently fall back to
 | Step fails with an endpoint/credential error even though the secret is set | `endpoint` in `src/runtimes.yml` doesn't exactly match what's dispatched, or `credential_ref` isn't the literal `AZURE_OPENAI_API_KEY` — see [Security note](#security-note). |
 | Azure returns 404 on a valid-looking endpoint | The `<deployment>` segment must be the **deployment name**, not the base model name — check **Deployments** in the Azure AI Foundry portal. |
 | Azure returns a version error | `parameters.api_version` is out of date — check the current supported version in the Azure AI Foundry portal sample code and update it explicitly (never silently defaulted). |
-| Run fails instead of falling back to `copilot-default` | Expected behaviour — [ADR-332][ADR-332] §5 requires visible failure, not silent fallback, so a misconfigured Azure runtime never masks itself as a different provider. |
+| Run fails instead of falling back to another provider | Expected behaviour — [ADR-332][ADR-332] §5 requires visible failure, not silent fallback, so a misconfigured Azure runtime never masks itself as a different provider. |
 
 ---
 
