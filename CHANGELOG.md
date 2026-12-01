@@ -40,6 +40,69 @@ Versioning: [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 
 ---
 
+## [3.4.0] — 2026-12-01
+
+### ✨ Features
+
+- ([#331](https://github.com/dmitry-nalivaika/QuorumKit/pull/331)) feat(docs): add weekly full-set documentation audit (#331)
+
+### 🐛 Bug Fixes
+
+- ([#402](https://github.com/dmitry-nalivaika/QuorumKit/pull/402)) fix(ci): sync setup-node action pins to workflow mirrors
+- ([#331](https://github.com/dmitry-nalivaika/QuorumKit/pull/331)) fix(docs-audit): fail the run when a check cannot run; address review of #394 (#331)
+- ([#377](https://github.com/dmitry-nalivaika/QuorumKit/pull/377)) fix(pipeline): let the automated Dev and BA runs act on spec_gap and write bug specs (#377)
+- ([#377](https://github.com/dmitry-nalivaika/QuorumKit/pull/377)) fix(pipeline): add BA spec step to bug-fix pipeline and route spec_gap to it (#377)
+- ([#326](https://github.com/dmitry-nalivaika/QuorumKit/issues/326)) fix: resolve agent runtime from runtimes.yml, drop retired GitHub Models fallback (#326, #327, #328)
+- ([#378](https://github.com/dmitry-nalivaika/QuorumKit/pull/378)) fix: one reporter for every agent message, with the result marker (#378)
+- ([#378](https://github.com/dmitry-nalivaika/QuorumKit/pull/378)) fix: let the orchestrator workflow_run trigger match run-name suffixed agent runs (#378)
+- ([#378](https://github.com/dmitry-nalivaika/QuorumKit/pull/378)) fix: honour shared bot logins and declare dispatch inputs on all agent workflows (#378)
+- ([#378](https://github.com/dmitry-nalivaika/QuorumKit/pull/378)) fix: orchestrator applies agent outcome when a dispatched agent workflow finishes
+- ([#375](https://github.com/dmitry-nalivaika/QuorumKit/pull/375)) fix: pass AZURE_OPENAI_API_KEY to the orchestrator step
+
+### 🔧 Chores & Maintenance
+
+- ([#402](https://github.com/dmitry-nalivaika/QuorumKit/pull/402)) Merge pull request #402 from dmitry-nalivaika/dependabot/github_actions/actions/setup-node-7.1.0
+- ([#434](https://github.com/dmitry-nalivaika/QuorumKit/pull/434)) Merge pull request #434 from dmitry-nalivaika/dependabot/npm_and_yarn/engine/orchestrator/vitest/coverage-v8-5.1.2
+- ([#432](https://github.com/dmitry-nalivaika/QuorumKit/pull/432)) Merge pull request #432 from dmitry-nalivaika/dependabot/npm_and_yarn/engine/orchestrator/ws-8.23.0
+- ([#430](https://github.com/dmitry-nalivaika/QuorumKit/pull/430)) Merge pull request #430 from dmitry-nalivaika/dependabot/npm_and_yarn/engine/ws-8.23.0
+- ([#429](https://github.com/dmitry-nalivaika/QuorumKit/pull/429)) Merge pull request #429 from dmitry-nalivaika/dependabot/npm_and_yarn/engine/dashboard/ws-8.23.0
+- ([#434](https://github.com/dmitry-nalivaika/QuorumKit/pull/434)) chore(deps)(deps-dev): bump @vitest/coverage-v8 in /engine/orchestrator
+- ([#432](https://github.com/dmitry-nalivaika/QuorumKit/pull/432)) chore(deps): bump ws in /engine/orchestrator
+- ([#430](https://github.com/dmitry-nalivaika/QuorumKit/pull/430)) chore(deps): bump ws from 8.22.0 to 8.23.0 in /engine
+- ([#429](https://github.com/dmitry-nalivaika/QuorumKit/pull/429)) chore(deps): bump ws from 8.22.0 to 8.23.0 in /engine/dashboard
+- ([#406](https://github.com/dmitry-nalivaika/QuorumKit/pull/406)) Merge pull request #406 from dmitry-nalivaika/dependabot/npm_and_yarn/engine/orchestrator/vitest/coverage-v8-5.0.4
+- ([#406](https://github.com/dmitry-nalivaika/QuorumKit/pull/406)) chore(deps)(deps-dev): bump @vitest/coverage-v8 in /engine/orchestrator
+- ([#402](https://github.com/dmitry-nalivaika/QuorumKit/pull/402)) chore(deps): bump actions/setup-node from 7.0.0 to 7.1.0
+- ([#394](https://github.com/dmitry-nalivaika/QuorumKit/pull/394)) Merge pull request #394 from dmitry-nalivaika/331-agent-that-keeps-all-the-documentation-u
+- ([#395](https://github.com/dmitry-nalivaika/QuorumKit/pull/395)) Merge pull request #395 from dmitry-nalivaika/377-dev-agent-blocks-bug-fix-pipeline-spec-f
+- ([#395](https://github.com/dmitry-nalivaika/QuorumKit/pull/395)) Change status from Approved to Accepted
+- ([#395](https://github.com/dmitry-nalivaika/QuorumKit/pull/395)) Change status from Proposed to Approved
+- ([#377](https://github.com/dmitry-nalivaika/QuorumKit/pull/377)) docs(spec): refine spec for #377 — bring runner spec_gap and automated BA spec authoring into scope
+- ([#331](https://github.com/dmitry-nalivaika/QuorumKit/pull/331)) docs(plan): add plan and tasks for #331 periodic documentation audit
+- ([#377](https://github.com/dmitry-nalivaika/QuorumKit/pull/377)) docs(spec): refine spec for #377 — align needs-human and BA outcome with engine behaviour
+- ([#377](https://github.com/dmitry-nalivaika/QuorumKit/pull/377)) docs(spec): add spec for #377 — Bug-Fix Pipeline Produces a Spec Before Development
+- ([#377](https://github.com/dmitry-nalivaika/QuorumKit/pull/377)) docs(adr): add ADR-377 — bug-fix pipeline satisfies Spec-Before-Code via a BA step
+- ([#331](https://github.com/dmitry-nalivaika/QuorumKit/pull/331)) docs(spec): add spec for #331 — Periodic Full-Set Documentation Audit
+- ([#351](https://github.com/dmitry-nalivaika/QuorumKit/pull/351)) Merge pull request #351 from dmitry-nalivaika/335-llm-cost-token-visibility
+- ([#335](https://github.com/dmitry-nalivaika/QuorumKit/pull/335)) docs: align #335 spec, plan and protocol docs with reporter-based usage capture
+- ([#335](https://github.com/dmitry-nalivaika/QuorumKit/pull/335)) Merge main into 335-llm-cost-token-visibility; document usage field and /api/cost-tokens (#335)
+- ([#388](https://github.com/dmitry-nalivaika/QuorumKit/pull/388)) Merge pull request #388 from dmitry-nalivaika/fix/326-327-328-retired-github-models-endpoint
+- ([#386](https://github.com/dmitry-nalivaika/QuorumKit/pull/386)) Merge pull request #386 from dmitry-nalivaika/chore/pin-engine-v3.3.2
+- ([#378](https://github.com/dmitry-nalivaika/QuorumKit/pull/378)) chore: pin orchestrator engine to v3.3.2 and add the reconciler schedule (#378)
+- ([#385](https://github.com/dmitry-nalivaika/QuorumKit/pull/385)) Merge pull request #385 from dmitry-nalivaika/fix/378-unified-agent-reporting
+- ([#384](https://github.com/dmitry-nalivaika/QuorumKit/pull/384)) Merge pull request #384 from dmitry-nalivaika/fix/orchestrator-workflow-run-glob
+- ([#382](https://github.com/dmitry-nalivaika/QuorumKit/pull/382)) Merge pull request #382 from dmitry-nalivaika/chore/pin-engine-v3.3.1
+- ([#382](https://github.com/dmitry-nalivaika/QuorumKit/pull/382)) chore: pin orchestrator engine to v3.3.1 for agent-completion handling
+- ([#381](https://github.com/dmitry-nalivaika/QuorumKit/pull/381)) chore(dashboard): auto-sync agent data from .github/agents [skip ci]
+- ([#381](https://github.com/dmitry-nalivaika/QuorumKit/pull/381)) Merge pull request #381 from dmitry-nalivaika/chore/release-v3.3.1
+- ([#381](https://github.com/dmitry-nalivaika/QuorumKit/pull/381)) chore(release): v3.3.1
+- ([#379](https://github.com/dmitry-nalivaika/QuorumKit/pull/379)) Merge pull request #379 from dmitry-nalivaika/fix/378-orchestrator-agent-completion
+- ([#375](https://github.com/dmitry-nalivaika/QuorumKit/pull/375)) Merge pull request #375 from dmitry-nalivaika/fix/orchestrator-pass-azure-credential
+- ([#374](https://github.com/dmitry-nalivaika/QuorumKit/pull/374)) Merge pull request #374 from dmitry-nalivaika/chore/pin-engine-v3.3.0
+- ([#374](https://github.com/dmitry-nalivaika/QuorumKit/pull/374)) chore: pin orchestrator engine to v3.3.0 for workflow_dispatch routing
+
+---
+
 ## [3.3.2] — 2026-10-06 · Issue #378 follow-up
 
 ### ✨ Added
