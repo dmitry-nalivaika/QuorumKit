@@ -2481,8 +2481,11 @@ async function invokeAgentReal(id, agentName, pipelineId) {
     return false;
   }
   const data = await res.json().catch(() => ({}));
-  if (!data.ok) clog('warn', data.error || 'Invoke failed');
-  return data.ok;
+  if (!res.ok || data.ok !== true) {
+    clog('error', data.error || 'Invoke failed');
+    return false;
+  }
+  return true;
 }
 
 async function openTerminal(id, agentName) {

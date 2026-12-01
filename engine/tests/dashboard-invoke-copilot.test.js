@@ -26,10 +26,10 @@ describe('dashboard Copilot bridge installation wiring', () => {
   });
 
   it('surfaces bridge installation failures without claiming prompt delivery', () => {
-    expect(SERVER_SOURCE).toContain('Copilot bridge installation failed:');
+    expect(SERVER_SOURCE).toContain('Copilot bridge installation failed');
     expect(SERVER_SOURCE).toContain("Ensure VS Code's");
     expect(SERVER_SOURCE).toContain('command is available, then invoke the agent again');
-    expect(SERVER_SOURCE).toContain('if (bridgeInstalled && launched)');
+    expect(SERVER_SOURCE).toContain('if (copilotSucceeded)');
   });
 
   it('uses the allowlisted agent identity instead of the caller-supplied name in prompts', () => {
@@ -49,5 +49,19 @@ describe('dashboard Copilot bridge installation wiring', () => {
     expect(SERVER_SOURCE).toContain("child.once('exit'");
     expect(SERVER_SOURCE).toContain('const launch = await launchDetached');
     expect(SERVER_SOURCE).toContain('if (launch.ok)');
+  });
+
+  it('propagates Copilot setup failures through both invocation endpoints', () => {
+    expect(SERVER_SOURCE).toContain('const copilotResult = await handleCopilotInvoke');
+    expect(SERVER_SOURCE).toContain('return { ...copilotResult, agentId, mode: \'copilot\' };');
+    expect(SERVER_SOURCE).toContain('json(res, 200, { ...copilotResult, mode: \'copilot\' });');
+    expect(SERVER_SOURCE).toContain('return { ok: false, error:');
+  });
+
+  it('does not mark an unsuccessful Copilot handoff as successful in the dashboard', () => {
+    expect(SERVER_SOURCE).toContain('const copilotSucceeded = launched && bridgeInstalled;');
+    expect(SERVER_SOURCE).toContain("level: copilotSucceeded ? 'success' : 'error'");
+    expect(FRONTEND_SOURCE).toContain('if (!res.ok || data.ok !== true)');
+    expect(FRONTEND_SOURCE).toContain("clog('error', data.error || 'Invoke failed')");
   });
 });

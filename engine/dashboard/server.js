@@ -1066,8 +1066,8 @@ async function handleRequest(req, res) {
       const copilotCmd = { ...cmd, workDir: copilotWorktree };
       broadcast('log', { agentId, level: 'info', msg: `Opening VS Code for ${trustedAgentName}…` });
       broadcast('agentStatus', { agentId, status: 'running' });
-      await handleCopilotInvoke(agentId, copilotCmd, termPipelineId);
-      json(res, 200, { ok: true, mode: 'copilot' }); return;
+      const copilotResult = await handleCopilotInvoke(agentId, copilotCmd, termPipelineId);
+      json(res, 200, { ...copilotResult, mode: 'copilot' }); return;
     }
 
     // FR-005: resolve worktree path for non-Copilot terminal launch
@@ -1371,7 +1371,7 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
     broadcast('log', { agentId, level: 'error',
       msg: `Failed to write Copilot prompt context for ${invocationId}: ${e.message}` });
     broadcast('agentStatus', { agentId, status: 'error' });
-    return false;
+    return { ok: false, error: `Failed to write Copilot prompt context: ${e.message}` };
   }
 
   // ── Find the right VS Code .app ────────────────────────────────────────────
@@ -1457,11 +1457,11 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
   // 1) Make sure the bridge extension is installed in the user's normal VS Code.
   const codeBin = shimFor(vscodeAppPath) || resolveBin('code');
   let bridgeInstalled = false;
+  let bridgeInstallError = '';
   try {
     bridgeInstalled = ensureBridgeExtensionInstalled(codeBin, agentId);
   } catch (e) {
-    broadcast('log', { agentId, level: 'error',
-      msg: `Copilot bridge installation failed: ${e.message}. Ensure VS Code's \`code\` command is available, then invoke the agent again.` });
+    bridgeInstallError = e.message;
   }
 
   // 2) Write the unique per-invocation workspace so VS Code opens a NEW window.
@@ -1475,7 +1475,7 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
     broadcast('log', { agentId, level: 'error',
       msg: `Failed to create Copilot workspace ${path.relative(workDir, wsFile)}: ${e.message}` });
     broadcast('agentStatus', { agentId, status: 'error' });
-    return false;
+    return { ok: false, error: `Failed to create Copilot workspace: ${e.message}` };
   }
 
   // 3) Launch the new window via LaunchServices on macOS, or `code` elsewhere.
@@ -1552,9 +1552,17 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
     }
   }
 
+  const copilotSucceeded = launched && bridgeInstalled;
+  const copilotErrors = [];
+  if (!bridgeInstalled) {
+    copilotErrors.push(
+      `Copilot bridge installation failed${bridgeInstallError ? `: ${bridgeInstallError}` : ''}. Ensure VS Code's \`code\` command is available, then invoke the agent again.`
+    );
+  }
   if (!launched) {
-    broadcast('log', { agentId, level: 'error',
-      msg: 'Could not launch VS Code. Install the `code` shim: ⇧⌘P → "Shell Command: Install \'code\' command in PATH".' });
+    copilotErrors.push(
+      'Could not launch VS Code. Install the `code` shim: ⇧⌘P → "Shell Command: Install \'code\' command in PATH".'
+    );
   }
 
   broadcast('log', { agentId, level: 'info', msg: `Launch: ${launchMethod || 'failed'}` });
@@ -1562,22 +1570,25 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
 
   const rel = path.relative(workDir, contextPath);
   broadcast('log', { agentId, level: 'system',  msg: `▶ INVOKE  ${trustedAgentName}  [Copilot mode]` });
-  broadcast('log', { agentId, level: launched ? 'success' : 'error',
-    msg: launched
+  broadcast('log', { agentId, level: copilotSucceeded ? 'success' : 'error',
+    msg: copilotSucceeded
       ? `✓ Opening VS Code (${vscodeAppName}) → ${path.basename(workDir)}`
-      : 'Could not launch VS Code; install the VS Code \`code\` command and invoke the agent again.' });
+      : copilotErrors.join(' ') });
   broadcast('log', { agentId, level: 'info',    msg: `Context file written: ${rel}` });
-  if (bridgeInstalled && launched) {
+  if (copilotSucceeded) {
     broadcast('log', { agentId, level: 'info',
       msg: 'Copilot bridge is installed and will attempt automatic prompt delivery when the workspace opens.' });
   }
-  broadcast('agentStatus', { agentId, status: launched && bridgeInstalled ? 'done' : 'error' });
+  broadcast('agentStatus', { agentId, status: copilotSucceeded ? 'done' : 'error' });
   // Animate the board: queue → wip → done so the user sees a real transition,
   // matching the Claude/shell flow even though Copilot hands off to VS Code.
   const cardId = ++seq;
   kanbanAdd('todo', { id: cardId, agentId, agent: trustedAgentName, title: `${trustedAgentName}: queued` });
   setTimeout(() => kanbanMove({ id: cardId }, 'wip'),  150);
-  setTimeout(() => kanbanMove({ id: cardId }, 'done'), 1200);
+  setTimeout(() => kanbanMove({ id: cardId }, copilotSucceeded ? 'done' : 'todo'), 1200);
+  return copilotSucceeded
+    ? { ok: true }
+    : { ok: false, error: copilotErrors.join(' ') };
 }
 
 // ─── Agent invocation ─────────────────────────────────────────────────────────
@@ -1625,8 +1636,8 @@ async function invokeAgent(agentId, cfg, mode = 'background', pipelineId = null)
     // FR-004: override workDir in the sentinel so VS Code opens the worktree
     const copilotCmd = { ...cmd, workDir: worktreePath };
     broadcast('agentStatus', { agentId, status: 'running' });
-    await handleCopilotInvoke(agentId, copilotCmd, pipelineId);
-    return { ok: true, agentId, mode: 'copilot' };
+    const copilotResult = await handleCopilotInvoke(agentId, copilotCmd, pipelineId);
+    return { ...copilotResult, agentId, mode: 'copilot' };
   }
 
   const pipelineLabel = pipelineId ? ` [issue #${pipelineId}]` : '';

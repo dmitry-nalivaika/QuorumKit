@@ -30,6 +30,6 @@
 - [x] T013 Run the complete engine test suite and resolve any regressions.
 - [x] T014 Run Markdown link validation for changed specification artifacts.
 - [x] T015 Review the final diff and confirm non-Copilot behavior and request/response body shapes remain unchanged.
-- [ ] T016 Obtain an independent Security Agent re-review of the invocation-capability and origin-validation remediation after it is included in the PR.
+- [x] T016 Obtain an independent Security Agent re-review of the invocation-capability and origin-validation remediation after it is included in the PR.
 
 Manual Copilot UI smoke testing was not run; it requires a live VS Code/Copilot Chat host.
