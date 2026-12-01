@@ -15,9 +15,11 @@
 
 1. Add failing smoke assertions that initialization installs the Developer runner and support scripts in `--ai=copilot` and `--ai=both` consumer projects.
 2. Extend re-initialization coverage to prove runner/support files are preserved and reported as skipped.
-3. Remove the accepted Developer-workflow divergence marker after making both workflow copies byte-identical.
-4. Add a mirror check that compares the canonical `src/.github/scripts/` runner/support copies with the self-host `.github/scripts/` copies.
-5. Document the installed Developer runner and migration behavior in README, INIT, and MIGRATION.
+3. Add a credential-free smoke entry point that executes representative tool calls and outcome reporting without credentials or network access.
+4. Compare the credential-free smoke result from an initialized consumer copy against the self-host runner copy.
+5. Remove the accepted Developer-workflow divergence marker after making both workflow copies byte-identical.
+6. Add a mirror check that compares the canonical `src/.github/scripts/` runner/support copies with the self-host `.github/scripts/` copies.
+7. Document the installed Developer runner and migration behavior in README, INIT, and MIGRATION.
 
 ### Scope
 

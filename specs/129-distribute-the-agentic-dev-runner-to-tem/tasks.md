@@ -6,3 +6,4 @@
 - [x] T004 Make distributed and self-host Developer workflow copies byte-identical and remove the divergence marker
 - [x] T005 Document Developer runner distribution in README, INIT, and MIGRATION
 - [x] T006 Run focused and full relevant test suites; mark tasks complete only after passing
+- [x] T007 Add credential-free installed/self-host Developer runner smoke parity and explicit re-initialization support-file skip assertions

@@ -59,8 +59,9 @@ const ITERATION      = process.env.ITERATION || '1';
 const RUNTIME_NAME   = process.env.RUNTIME_NAME || '';
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS || 20);
 const CLAUDE_MODEL   = process.env.CLAUDE_MODEL || 'claude-opus-4-5';
+const DEV_SMOKE_TEST = process.env.QUORUMKIT_DEV_SMOKE === '1';
 
-if (!ISSUE_NUMBER || !OWNER || !REPO || !process.env.GITHUB_TOKEN) {
+if (!DEV_SMOKE_TEST && (!ISSUE_NUMBER || !OWNER || !REPO || !process.env.GITHUB_TOKEN)) {
   if (require.main === module) {
     console.error('FATAL: required env vars missing (GITHUB_TOKEN, GITHUB_REPOSITORY, ISSUE_NUMBER).');
     process.exit(2);
@@ -457,6 +458,9 @@ async function executeTool(name, input) {
         return `ERROR: outcome already signalled (${finalOutcome}); a run reports exactly one result.`;
       }
       finalOutcome = input.outcome;
+      if (DEV_SMOKE_TEST) {
+        return `Outcome ${input.outcome} signalled.`;
+      }
       const finalPr = input.pr_url || prUrl;
       const prRef = (finalPr || '').match(/\/pull\/(\d+)/);
       // One message: footprint + apm-msg + the result marker the Orchestrator acts on.
@@ -797,6 +801,25 @@ async function runClaude({ system, user }) {
 // ─── Entry point ────────────────────────────────────────────────────────────
 if (require.main === module) {
   (async () => {
+    if (DEV_SMOKE_TEST) {
+      const readResult = await executeTool('read_file', { path: '.quorumkit-dev-smoke.txt' });
+      const commandResult = await executeTool('run_command', { command: 'printf smoke-tool-ok' });
+      const outcomeResult = await executeTool('signal_outcome', {
+        outcome: 'success',
+        summary: 'Credential-free Developer runner smoke completed.',
+      });
+      console.log(`SMOKE_RESULT=${JSON.stringify({
+        task: 'credential-free parity',
+        tools: ['read_file', 'run_command', 'signal_outcome'],
+        read: readResult.trim(),
+        command: commandResult.trim(),
+        outcome: finalOutcome,
+        reporting: outcomeResult.trim(),
+      })}`);
+      process.exitCode = finalOutcome === 'success' ? 0 : 1;
+      return;
+    }
+
     // Configure git identity for any commits the runner makes.
     exec('git config user.name  "github-actions[bot]"');
     exec('git config user.email "github-actions[bot]@users.noreply.github.com"');

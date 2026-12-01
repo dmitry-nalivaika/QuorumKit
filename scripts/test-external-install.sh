@@ -135,6 +135,39 @@ run_mode_test() {
     ok "Developer workflow and runner use project-local paths"
   fi
 
+  # ── Verify: credential-free installed/self-host runner parity ──────────────
+  h1 "Credential-free Developer runner smoke parity"
+  printf 'credential-free parity task\n' > "$tmpdir/.quorumkit-dev-smoke.txt"
+  local installed_smoke selfhost_smoke
+  installed_smoke="$(
+    cd "$tmpdir"
+    QUORUMKIT_DEV_SMOKE=1 \
+      ISSUE_NUMBER=129 \
+      GITHUB_REPOSITORY='example/quorumkit-smoke' \
+      RUNTIME_KIND=copilot \
+      node .github/scripts/dev-agent-runner.cjs
+  )"
+  selfhost_smoke="$(
+    cd "$REPO_ROOT"
+    printf 'credential-free parity task\n' > ".quorumkit-dev-smoke.txt"
+    trap 'rm -f "$REPO_ROOT/.quorumkit-dev-smoke.txt"' RETURN
+    QUORUMKIT_DEV_SMOKE=1 \
+      ISSUE_NUMBER=129 \
+      GITHUB_REPOSITORY='example/quorumkit-smoke' \
+      RUNTIME_KIND=copilot \
+      node .github/scripts/dev-agent-runner.cjs
+  )"
+  rm -f "$REPO_ROOT/.quorumkit-dev-smoke.txt"
+  if grep -q 'SMOKE_RESULT=' <<<"$installed_smoke" && \
+     grep -q 'SMOKE_RESULT=' <<<"$selfhost_smoke" && \
+     diff -u <(grep 'SMOKE_RESULT=' <<<"$installed_smoke") \
+             <(grep 'SMOKE_RESULT=' <<<"$selfhost_smoke") >/dev/null; then
+    ok "installed and self-host runners produce equivalent tool-use/outcome smoke results"
+  else
+    fail "installed and self-host runners diverge in credential-free tool-use/outcome smoke execution"
+  fi
+  rm -f "$tmpdir/.quorumkit-dev-smoke.txt"
+
   # ── Verify: Shared GitHub templates ──────────────────────────────────────
   h1 "Shared GitHub templates"
   check_file ".github/workflows/orchestrator.yml"
@@ -236,9 +269,13 @@ run_mode_test() {
   echo "$custom_identities_sentinel" >> "$tmpdir/src/agent-identities.yml"
 
   cd "$tmpdir"
-  QUORUMKIT_PACKAGE_DIR="$REPO_ROOT" \
-    bash "$REPO_ROOT/src/scripts/init.sh" "--ai=$ai_mode" ${domain:+"--domain=$domain"} > /dev/null 2>&1
+  local rerun_output
+  rerun_output="$(
+    QUORUMKIT_PACKAGE_DIR="$REPO_ROOT" \
+      bash "$REPO_ROOT/src/scripts/init.sh" "--ai=$ai_mode" ${domain:+"--domain=$domain"} 2>&1
+  )"
   cd "$REPO_ROOT"
+  echo "$rerun_output"
 
   if grep -qF "$custom_pipeline_sentinel" "$tmpdir/src/pipelines/feature-pipeline.yml"; then
     ok "hand-edited src/pipelines/feature-pipeline.yml survives re-run (byte-identical)"
@@ -270,6 +307,15 @@ run_mode_test() {
   else
     fail "hand-edited src/agent-identities.yml was OVERWRITTEN by re-run"
   fi
+
+  h1 "Re-initialization skip reporting"
+  for support_file in dev-agent-runner.cjs agent-report.cjs model-pricing.cjs docs-audit.cjs; do
+    if grep -q "Script $support_file already exists.*skipping" <<<"$rerun_output"; then
+      ok "re-run reports skip for $support_file"
+    else
+      fail "re-run does not report skip for $support_file"
+    fi
+  done
 
   # ── Summary ───────────────────────────────────────────────────────────────
   echo ""
