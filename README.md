@@ -1,6 +1,6 @@
 # QuorumKit
 
-QuorumKit installs a complete autonomous development workflow into any GitHub repository. One command sets up 15 specialised AI agents, an event-driven orchestrator, and 28 GitHub Actions workflows. Once running, the full SDLC (Software Development Lifecycle) — triage, spec writing, implementation, testing, security review, and release — proceeds without human intervention on routine work.
+QuorumKit installs a complete autonomous development workflow into any GitHub repository. One command sets up 15 specialised AI agents, an event-driven orchestrator, and the matching Claude Code and GitHub Copilot workflow templates. Once running, the full SDLC (Software Development Lifecycle) — triage, spec writing, implementation, testing, security review, and release — proceeds without human intervention on routine work.
 
 > **"Dark Factory"** — the software factory runs itself.
 > The loop: Triage → Spec → Plan → Implement → Test → Review → Security → Merge → Release → Document → Deploy → Monitor → Feedback → new Issue.
@@ -67,7 +67,7 @@ bash ~/quorumkit/scripts/init.sh --ai=both --domain=industrial
 `init.sh` copies the following into your repository without touching your existing source code:
 
 - Agent definitions for all selected agents
-- 28 GitHub Actions workflows (13 for Claude + 13 for Copilot + the `orchestrator` + an `alert-to-issue` converter)
+- GitHub Actions workflow templates for the selected Claude Code or Copilot runtime, plus the shared `orchestrator` and `alert-to-issue` workflows
 - Orchestrator pipeline YAML files (feature, bug-fix, release)
 - PR template with per-agent sign-off checklists
 - Issue templates: bug report, feature request, security vulnerability
@@ -339,24 +339,6 @@ quorumkit/
 ├── docs/                         # Guides, how-tos, and Architecture Decision Records (ADRs)
 ├── specs/                        # QuorumKit's own feature specs
 └── scripts/                      # Development utilities for this repository
-```
-
----
-
-## Alternative install: APM
-
-This is an alternative to the `git clone` approach above. If your team uses [APM](https://github.com/microsoft/apm) (Microsoft's Agent Package Manager), declare QuorumKit as a dependency in your project's `quorumkit.yml` and run `apm install`.
-
-```yaml
-# quorumkit.yml in your project
-dependencies:
-  apm:
-    - source: github:your-org/quorumkit    # replace with the actual repository path
-      version: main                        # or pin to a release tag, e.g. v3.1.0
-```
-
-```bash
-apm install
 ```
 
 ---

@@ -49,10 +49,10 @@ logic.
 |---|---|
 | **Agents** | 15 total: 11 universal core + 4 industrial domain (opt-in) |
 | **Skills** | 16 total: 11 universal + 4 industrial + `/onboard` wizard |
-| **Workflows** | 25 GitHub Actions: 12 Claude + 12 Copilot + `alert-to-issue` webhook |
+| **Workflows** | Claude Code and GitHub Copilot workflow templates, plus shared orchestrator and observability workflows |
 | **AI runtimes** | Full Claude Code + GitHub Copilot parity |
 | **SDLC coverage** | Fully closed loop: Issue → Spec → Plan → TDD → PR gates → Merge → Release → Deploy → Monitor → Issue |
-| **Quality gates** | 12 CI gates covering all 15 agents, 16 skills, and 25 workflows |
+| **Quality gates** | Automated quality, mirror, pipeline, inventory, documentation, and test gates |
 
 ### Agent capabilities at a glance
 

@@ -13,7 +13,7 @@
 
 ### Preferred Channel
 
-<!-- TODO: Replace with your actual contact — e.g. security@yourcompany.com -->
+<!-- REPLACE_WITH_SECURITY_CONTACT: security@yourcompany.com -->
 Email: **[security@your-domain.com]**
 
 Include in your report:

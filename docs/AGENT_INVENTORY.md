@@ -1,7 +1,7 @@
 # QuorumKit Agent Inventory
 
 > **Auto-generated** by `scripts/generate-agent-inventory.js`. Do not edit manually.
-> Last updated: 2026-10-06T08:28:20.336Z
+> Last updated: 2026-12-01T13:07:27.904Z
 
 This table shows all QuorumKit agents and their associated artifacts.
 
