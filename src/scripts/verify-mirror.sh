@@ -246,6 +246,28 @@ if [ "$m9_violations" -eq 0 ]; then
   ok "M9: every third-party 'uses:' is SHA-pinned (40 hex chars)"
 fi
 
+# M10: Developer runner support files remain byte-identical with the canonical template.
+h1 "M10. Developer runner support-file parity"
+
+m10_fail=0
+if [ -d ".github/scripts" ] && [ -d "src/.github/scripts" ]; then
+  for f in src/.github/scripts/*.cjs; do
+    [ -f "$f" ] || continue
+    base="$(basename "$f")"
+    target=".github/scripts/$base"
+    if [ ! -f "$target" ]; then
+      fail "M10: '$f' has no self-host counterpart at '$target'"
+      m10_fail=1
+    elif ! cmp -s "$f" "$target"; then
+      fail "M10: '$target' differs from canonical '$f'; run init.sh or dev-setup.sh to resync"
+      m10_fail=1
+    fi
+  done
+  [ "$m10_fail" -eq 0 ] && ok "M10: Developer runner support files are byte-identical"
+else
+  warn "M10: skipped (self-host or template .github/scripts/ directory missing)"
+fi
+
 # ─── Verdict ─────────────────────────────────────────────────────────────────
 echo ""
 if [ "$FAILED" -eq 0 ]; then

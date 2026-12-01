@@ -1,6 +1,5 @@
-# apm-allow-divergence: This workflow and src/.github/workflows/copilot-agent-dev.yml
-# are kept in sync. Both use the iterative dev-agent-runner.cjs loop (Copilot runtime).
-# Do NOT replace either file with a one-shot inline script.
+# Developer Agent workflow mirror.
+# Both use the iterative dev-agent-runner.cjs loop (Copilot runtime).
 name: Developer Agent (Copilot)
 # Issue number in the run title lets the Orchestrator map a finished run (workflow_run carries no inputs)
 # back to its issue (#378). The engine parses the trailing `#<n>`.
@@ -61,7 +60,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '20'
 

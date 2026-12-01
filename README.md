@@ -72,6 +72,7 @@ bash ~/quorumkit/scripts/init.sh --ai=both --domain=industrial
 - PR template with per-agent sign-off checklists
 - Issue templates: bug report, feature request, security vulnerability
 - Starter `CONTRIBUTING.md` and `SECURITY.md`
+- Developer Agent runner and support scripts under `.github/scripts/`
 
 After it completes, commit and push the generated files. `init.sh` never touches
 existing source code, so it's safe to stage everything in one go — this also

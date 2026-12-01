@@ -120,6 +120,19 @@ run_mode_test() {
     else
       check_dir  ".github/instructions"  11
     fi
+    check_file ".github/workflows/copilot-agent-dev.yml"
+  fi
+
+  # ── Verify: Developer runner support files are project-local ───────────────
+  h1 "Developer runner distribution"
+  check_file ".github/scripts/dev-agent-runner.cjs"
+  check_file ".github/scripts/agent-report.cjs"
+  if grep -RInE '(/Users/|/home/|QUORUMKIT_PACKAGE_DIR)' \
+      "$tmpdir/.github/scripts/dev-agent-runner.cjs" \
+      "$tmpdir/.github/workflows/copilot-agent-dev.yml" 2>/dev/null | grep -qvE 'QUORUMKIT_PACKAGE_DIR: \\$|https?://'; then
+    fail "Developer workflow or runner references a QuorumKit source-clone path"
+  else
+    ok "Developer workflow and runner use project-local paths"
   fi
 
   # ── Verify: Shared GitHub templates ──────────────────────────────────────
@@ -213,6 +226,8 @@ run_mode_test() {
   local custom_script_sentinel="# hand-edited script sentinel $(date +%s)"
   echo "$custom_pipeline_sentinel" >> "$tmpdir/src/pipelines/feature-pipeline.yml"
   echo "$custom_script_sentinel" >> "$tmpdir/scripts/pipeline.sh"
+  local custom_runner_sentinel="// hand-edited runner sentinel $(date +%s)"
+  echo "$custom_runner_sentinel" >> "$tmpdir/.github/scripts/dev-agent-runner.cjs"
   local custom_pricing_sentinel="# hand-edited pricing sentinel $(date +%s)"
   echo "$custom_pricing_sentinel" >> "$tmpdir/src/model-pricing.yml"
   local custom_runtimes_sentinel="# hand-edited runtimes sentinel $(date +%s)"
@@ -234,6 +249,11 @@ run_mode_test() {
     ok "hand-edited scripts/pipeline.sh survives re-run (byte-identical)"
   else
     fail "hand-edited scripts/pipeline.sh was OVERWRITTEN by re-run"
+  fi
+  if grep -qF "$custom_runner_sentinel" "$tmpdir/.github/scripts/dev-agent-runner.cjs"; then
+    ok "hand-edited .github/scripts/dev-agent-runner.cjs survives re-run"
+  else
+    fail "hand-edited .github/scripts/dev-agent-runner.cjs was OVERWRITTEN by re-run"
   fi
   if grep -qF "$custom_pricing_sentinel" "$tmpdir/src/model-pricing.yml"; then
     ok "hand-edited src/model-pricing.yml survives re-run (byte-identical)"
