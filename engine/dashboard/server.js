@@ -1482,33 +1482,73 @@ async function handleCopilotInvoke(agentId, sentinel, pipelineId = null) {
   let launched = false;
   let launchMethod = '';
 
-  if (platform === 'darwin' && vscodeAppPath) {
+  const launchDetached = (command, args, options = {}) => new Promise((resolve) => {
+    let settled = false;
+    let spawnConfirmed = false;
+    let timer = null;
+
+    const finish = (ok, detail = '') => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve({ ok, detail });
+    };
+
+    let child;
     try {
-      const child = require('child_process').spawn(
-        'open',
-        ['-a', vscodeAppPath, wsFile],   // unique workspace ⇒ new window every time
-        { detached: true, stdio: 'ignore' }
-      );
-      child.unref();
+      child = require('child_process').spawn(command, args, options);
+    } catch (e) {
+      finish(false, e.message);
+      return;
+    }
+
+    child.once('spawn', () => {
+      spawnConfirmed = true;
+      // Detached launchers may remain running, so the spawn event confirms
+      // that the executable started. A short grace period catches immediate
+      // process failures while avoiding a dashboard wait on VS Code itself.
+      timer = setTimeout(() => finish(true), 250);
+    });
+    child.once('error', (e) => finish(false, e.message));
+    child.once('exit', (code, signal) => {
+      if (!spawnConfirmed) {
+        finish(false, signal ? `process exited via ${signal}` : `process exited with code ${code}`);
+      } else if (code !== 0) {
+        finish(false, signal ? `process exited via ${signal}` : `process exited with code ${code}`);
+      } else {
+        finish(true);
+      }
+    });
+    child.unref();
+  });
+
+  if (platform === 'darwin' && vscodeAppPath) {
+    const launch = await launchDetached(
+      'open',
+      ['-a', vscodeAppPath, wsFile],   // unique workspace ⇒ new window every time
+      { detached: true, stdio: 'ignore' }
+    );
+    if (launch.ok) {
       launched = true;
       launchMethod = `open -a "${vscodeAppName}" <workspace>`;
-    } catch (e) {
-      broadcast('log', { agentId, level: 'warn', msg: `open -a failed: ${e.message}` });
+    } else {
+      broadcast('log', { agentId, level: 'warn',
+        msg: `open -a failed: ${launch.detail || 'VS Code could not be started'}` });
     }
   }
 
   if (!launched && codeBin) {
-    try {
-      const child = require('child_process').spawn(
-        codeBin,
-        ['-n', wsFile],
-        { detached: true, stdio: 'ignore', env: spawnEnv() }
-      );
-      child.unref();
+    const launch = await launchDetached(
+      codeBin,
+      ['-n', wsFile],
+      { detached: true, stdio: 'ignore', env: spawnEnv() }
+    );
+    if (launch.ok) {
       launched = true;
       launchMethod = `${codeBin} -n <workspace>`;
-    } catch (e) {
-      broadcast('log', { agentId, level: 'error', msg: `code -n failed: ${e.message}` });
+    } else {
+      broadcast('log', { agentId, level: 'error',
+        msg: `code -n failed: ${launch.detail || 'VS Code could not be started'}` });
     }
   }
 

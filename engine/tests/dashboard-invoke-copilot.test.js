@@ -42,4 +42,12 @@ describe('dashboard Copilot bridge installation wiring', () => {
     expect(FRONTEND_SOURCE).toContain('wsCapability = typeof msg.capability');
     expect(FRONTEND_SOURCE).toContain("'X-QuorumKit-Invocation-Capability': wsCapability");
   });
+
+  it('reports VS Code launch failures and only claims success after a launcher starts', () => {
+    expect(SERVER_SOURCE).toContain("child.once('spawn'");
+    expect(SERVER_SOURCE).toContain("child.once('error'");
+    expect(SERVER_SOURCE).toContain("child.once('exit'");
+    expect(SERVER_SOURCE).toContain('const launch = await launchDetached');
+    expect(SERVER_SOURCE).toContain('if (launch.ok)');
+  });
 });

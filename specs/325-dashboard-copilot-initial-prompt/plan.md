@@ -29,9 +29,10 @@ workspace and delivery markers under `.apm-workspaces/`; no database
 **Target Platform**: Local developer workstation running the QuorumKit dashboard,
 Visual Studio Code >=1.90, and GitHub Copilot Chat
 **Project Type**: Node.js dashboard server plus a CommonJS VS Code extension
-**Performance Goals**: Submit once after Copilot Chat becomes ready; retain the
-existing bounded readiness wait and do not delay dashboard invocation on chat
-startup
+**Performance Goals**: Submit once after Copilot Chat becomes ready; wait at
+most 250 ms for a launcher process outcome and do not delay dashboard invocation
+on chat startup. Chat readiness uses a 2-second warm-up delay, followed by an
+Agent-mode poll capped at 5 seconds.
 **Constraints**: Preserve explicit user invocation and current pipeline/issue
 context; no duplicate prompt delivery per invocation; no silent failure; do not
 change non-Copilot agents or add dashboard/API routing
