@@ -15,6 +15,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runOrchestrator } from '../orchestrator/index.js';
+import { bot } from './helpers/comments.js';
 
 // Avoid /tmp filesystem writes during tests.
 globalThis.__APM_TEST_NO_FS = true;
@@ -73,7 +74,7 @@ function makeMutableClient(initialComments = []) {
     _comments: comments,
     listComments: vi.fn(async () => comments.slice()),
     createComment: vi.fn(async (_o, _r, _i, body) => {
-      const c = { id: nextId++, body, created_at: new Date(tick++).toISOString() };
+      const c = { id: nextId++, body, created_at: new Date(tick++).toISOString(), user: bot };
       comments.push(c);
       return c;
     }),
@@ -465,5 +466,37 @@ describe('runOrchestrator — v2 dispatch path', () => {
     expect(client.addLabels).toHaveBeenCalledWith(
       'o', 'r', 60, expect.arrayContaining(['status:step-timeout']),
     );
+  });
+});
+
+describe('runOrchestrator honours orchestratorLogins (FR-483-032)', () => {
+  const event = {
+    type: 'issues.labeled',
+    labels: ['triaged', 'type:feature'],
+    issueNumber: 47, ref: 'main',
+    _rawEventName: 'issues',
+    _rawPayload: { action: 'labeled', label: { name: 'type:feature' }, issue: { number: 47, updated_at: '2026-05-08T10:00:00Z' } },
+  };
+  const run = (client, extra = {}) => runOrchestrator({
+    client, event, pipelines: [v2Pipeline], owner: 'o', repo: 'r',
+    runtimeRegistry, identities, env, clock: fastClock, ...extra,
+  });
+
+  it('a thread authored by an unlisted login is not trusted, so the event is not treated as a duplicate', async () => {
+    const client = makeMutableClient();
+    await run(client);
+    client._comments.forEach(c => { c.user = { login: 'operator' }; });
+    const before = client._comments.length;
+    await run(client);
+    expect(client._comments.length).toBeGreaterThan(before);
+  });
+
+  it('the same thread is trusted when its author is in orchestratorLogins, so the event is a duplicate', async () => {
+    const client = makeMutableClient();
+    await run(client);
+    client._comments.forEach(c => { c.user = { login: 'operator' }; });
+    const before = client._comments.length;
+    await run(client, { orchestratorLogins: ['operator'] });
+    expect(client._comments.length).toBe(before);
   });
 });

@@ -41,7 +41,7 @@ function makeClient() {
     _comments: comments,
     listComments: vi.fn(async () => comments.slice()),
     createComment: vi.fn(async (_o, _r, _i, body, user) => {
-      const c = { id: id++, body, created_at: new Date(tick++).toISOString(), user: user ? { login: user } : undefined };
+      const c = { id: id++, body, created_at: new Date(tick++).toISOString(), user: { login: user ?? 'github-actions[bot]' } };
       comments.push(c);
       return c;
     }),

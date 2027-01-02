@@ -1,9 +1,9 @@
 {
-  "feature_directory": "specs/129-distribute-the-agentic-dev-runner-to-tem",
-  "issue": 129,
-  "slug": "distribute-the-agentic-dev-runner-to-tem",
-  "spec_dir": "specs/129-distribute-the-agentic-dev-runner-to-tem",
-  "branch": "129-distribute-the-agentic-dev-runner-to-tem",
+  "feature_directory": "specs/483-pipeline-run-view-stage-by-stage-visibil",
+  "issue": 483,
+  "slug": "pipeline-run-view-stage-by-stage-visibil",
+  "spec_dir": "specs/483-pipeline-run-view-stage-by-stage-visibil",
+  "branch": "483-pipeline-run-view-stage-by-stage-visibil",
   "status": "draft",
-  "updated": "2026-12-01"
+  "updated": "2027-01-02"
 }

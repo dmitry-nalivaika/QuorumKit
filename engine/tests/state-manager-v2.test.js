@@ -6,6 +6,7 @@ import {
   findDedupKeyHit,
   getRunStartedAt,
 } from '../orchestrator/state-manager.js';
+import { bot } from './helpers/comments.js';
 
 function client(comments) {
   return {
@@ -19,13 +20,13 @@ describe('state-manager.findDedupKeyHit', () => {
   it('returns true when an audit comment carries the matching dedup_key', async () => {
     const state = { runId: 'r', dedup_key: 'issues:10:labeled:t1' };
     const c = client([
-      { body: `${STATE_TAG}${JSON.stringify(state)} -->`, created_at: '2026-05-08T10:00:00Z' },
+      { body: `${STATE_TAG}${JSON.stringify(state)} -->`, created_at: '2026-05-08T10:00:00Z', user: bot },
     ]);
     expect(await findDedupKeyHit(c, 'o', 'r', 10, 'issues:10:labeled:t1')).toBe(true);
   });
 
   it('returns false when no audit comment carries the key', async () => {
-    const c = client([{ body: `${STATE_TAG}${JSON.stringify({ runId: 'r', dedup_key: 'other' })} -->`, created_at: '2026-05-08T10:00:00Z' }]);
+    const c = client([{ body: `${STATE_TAG}${JSON.stringify({ runId: 'r', dedup_key: 'other' })} -->`, created_at: '2026-05-08T10:00:00Z', user: bot }]);
     expect(await findDedupKeyHit(c, 'o', 'r', 10, 'issues:10:labeled:t1')).toBe(false);
   });
 
@@ -39,18 +40,18 @@ describe('state-manager.findDedupKeyHit', () => {
     const oldHit = { runId: 'r', dedup_key: 'old' };
     const fresh = { runId: 'r', dedup_key: 'new' };
     const comments = [
-      { body: `${STATE_TAG}${JSON.stringify(oldHit)} -->`, created_at: '2020-01-01T00:00:00Z' },
-      { body: `${STATE_TAG}${JSON.stringify(fresh)} -->`, created_at: '2026-05-08T10:00:00Z' },
+      { body: `${STATE_TAG}${JSON.stringify(oldHit)} -->`, created_at: '2020-01-01T00:00:00Z', user: bot },
+      { body: `${STATE_TAG}${JSON.stringify(fresh)} -->`, created_at: '2026-05-08T10:00:00Z', user: bot },
     ];
-    expect(await findDedupKeyHit(client(comments), 'o', 'r', 10, 'old', 1)).toBe(false);
+    expect(await findDedupKeyHit(client(comments), 'o', 'r', 10, 'old', { lookback: 1 })).toBe(false);
   });
 });
 
 describe('state-manager.getRunStartedAt', () => {
   it('returns the OLDEST audit comment timestamp', async () => {
     const c = client([
-      { body: `${STATE_TAG}{"runId":"r"} -->`, created_at: '2026-05-08T10:05:00Z' },
-      { body: `${STATE_TAG}{"runId":"r"} -->`, created_at: '2026-05-08T10:00:00Z' },
+      { body: `${STATE_TAG}{"runId":"r"} -->`, created_at: '2026-05-08T10:05:00Z', user: bot },
+      { body: `${STATE_TAG}{"runId":"r"} -->`, created_at: '2026-05-08T10:00:00Z', user: bot },
     ]);
     expect(await getRunStartedAt(c, 'o', 'r', 10)).toBe('2026-05-08T10:00:00Z');
   });
@@ -78,6 +79,7 @@ describe('state-manager.upsertLiveStatus', () => {
       id: 555,
       body: `Old body\n\n<!-- apm-pipeline-status: {"runId":"run-xyz"} -->`,
       created_at: '2026-05-08T10:00:00Z',
+      user: bot,
     };
     const c = client([existing]);
     const r = await upsertLiveStatus(c, 'o', 'r', 10, 'run-xyz', '## Status\nUpdated');
@@ -87,15 +89,15 @@ describe('state-manager.upsertLiveStatus', () => {
   });
 
   it('KEEPS THE OLDEST when multiple matches exist (ADR-004 locator)', async () => {
-    const oldest = { id: 100, body: '<!-- apm-pipeline-status: {"runId":"r"} -->', created_at: '2026-05-08T10:00:00Z' };
-    const newer  = { id: 101, body: '<!-- apm-pipeline-status: {"runId":"r"} -->', created_at: '2026-05-08T10:01:00Z' };
+    const oldest = { id: 100, body: '<!-- apm-pipeline-status: {"runId":"r"} -->', created_at: '2026-05-08T10:00:00Z', user: bot };
+    const newer  = { id: 101, body: '<!-- apm-pipeline-status: {"runId":"r"} -->', created_at: '2026-05-08T10:01:00Z', user: bot };
     const c = client([newer, oldest]);
     const r = await upsertLiveStatus(c, 'o', 'r', 10, 'r', 'body');
     expect(r.commentId).toBe(100);
   });
 
   it('does NOT confuse runs with different runIds', async () => {
-    const other = { id: 1, body: '<!-- apm-pipeline-status: {"runId":"other"} -->', created_at: '2026-05-08T10:00:00Z' };
+    const other = { id: 1, body: '<!-- apm-pipeline-status: {"runId":"other"} -->', created_at: '2026-05-08T10:00:00Z', user: bot };
     const c = client([other]);
     const r = await upsertLiveStatus(c, 'o', 'r', 10, 'mine', 'body');
     expect(r.action).toBe('created');

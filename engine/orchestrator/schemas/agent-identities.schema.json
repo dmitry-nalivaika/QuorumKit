@@ -28,6 +28,12 @@
           }
         }
       }
+    },
+    "orchestrator_logins": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true,
+      "description": "Optional extra logins trusted to write audit and live-status comments, in addition to github-actions[bot]. For local mode and self-hosted identities. A human login is never trusted unless listed."
     }
   }
 }

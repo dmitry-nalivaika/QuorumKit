@@ -32,7 +32,7 @@ const agentsByLoginIndex = new WeakMap();
  * Build a login → agent map from a parsed identities object.
  *
  * @param {object} parsed
- * @returns {{ ok: true, byLogin: Map<string, string> } | { ok: false, errors: object[] }}
+ * @returns {{ ok: true, byLogin: Map<string, string>, orchestratorLogins: string[] } | { ok: false, errors: object[] }}
  */
 export function buildLookup(parsed) {
   if (!validateSchema(parsed)) {
@@ -55,7 +55,8 @@ export function buildLookup(parsed) {
     }
   }
   agentsByLoginIndex.set(byLogin, allAgents);
-  return { ok: true, byLogin };
+  const orchestratorLogins = (parsed.orchestrator_logins ?? []).map(l => l.toLowerCase());
+  return { ok: true, byLogin, orchestratorLogins };
 }
 
 /**
@@ -91,15 +92,15 @@ export function loginMapsToAgent(byLogin, login, agent) {
  * Load and validate the identity registry from disk.
  *
  * @param {string} [rootDir]
- * @returns {Promise<{found: boolean, byLogin: Map<string, string>, errors: object[]}>}
+ * @returns {Promise<{found: boolean, byLogin: Map<string, string>, orchestratorLogins: string[], errors: object[]}>}
  */
 export async function loadIdentities(rootDir = process.cwd()) {
   const fullPath = path.join(rootDir, IDENTITIES_PATH);
   if (!existsSync(fullPath)) {
-    return { found: false, byLogin: new Map(), errors: [] };
+    return { found: false, byLogin: new Map(), orchestratorLogins: [], errors: [] };
   }
   const parsed = yaml.load(await readFile(fullPath, 'utf8'), { schema: yaml.CORE_SCHEMA }) ?? {};
   const lookup = buildLookup(parsed);
-  if (!lookup.ok) return { found: true, byLogin: new Map(), errors: lookup.errors };
-  return { found: true, byLogin: lookup.byLogin, errors: [] };
+  if (!lookup.ok) return { found: true, byLogin: new Map(), orchestratorLogins: [], errors: lookup.errors };
+  return { found: true, byLogin: lookup.byLogin, orchestratorLogins: lookup.orchestratorLogins, errors: [] };
 }
