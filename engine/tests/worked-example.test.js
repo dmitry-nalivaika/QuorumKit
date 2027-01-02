@@ -16,6 +16,7 @@ import { fileURLToPath } from 'url';
 import yaml from 'js-yaml';
 import { runOrchestrator } from '../orchestrator/index.js';
 import { normalise } from '../orchestrator/pipeline-loader.js';
+import { bot } from './helpers/comments.js';
 
 globalThis.__APM_TEST_NO_FS = true;
 
@@ -73,7 +74,7 @@ function makeMutableClient() {
     _comments: comments,
     listComments: vi.fn(async () => comments.slice()),
     createComment: vi.fn(async (_o, _r, _i, body) => {
-      const c = { id: nextId++, body, created_at: new Date(tick++).toISOString() };
+      const c = { id: nextId++, body, created_at: new Date(tick++).toISOString(), user: bot };
       comments.push(c);
       return c;
     }),

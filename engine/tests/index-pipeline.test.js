@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { runOrchestrator } from '../orchestrator/index.js';
+import { bot } from './helpers/comments.js';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────
 
@@ -144,7 +145,7 @@ describe('FR-023: pipeline_id and worktree_path context fields', () => {
 
     const client = {
       listComments: vi.fn().mockResolvedValue([
-        { body: stateBody, created_at: '2026-05-25T10:00:00Z' },
+        { body: stateBody, created_at: '2026-05-25T10:00:00Z', user: bot },
       ]),
       createComment: vi.fn().mockResolvedValue({ id: 2 }),
       triggerWorkflow: vi.fn().mockResolvedValue(undefined),

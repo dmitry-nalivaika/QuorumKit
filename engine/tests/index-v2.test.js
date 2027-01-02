@@ -15,6 +15,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runOrchestrator } from '../orchestrator/index.js';
+import { bot } from './helpers/comments.js';
 
 // Avoid /tmp filesystem writes during tests.
 globalThis.__APM_TEST_NO_FS = true;
@@ -73,7 +74,7 @@ function makeMutableClient(initialComments = []) {
     _comments: comments,
     listComments: vi.fn(async () => comments.slice()),
     createComment: vi.fn(async (_o, _r, _i, body) => {
-      const c = { id: nextId++, body, created_at: new Date(tick++).toISOString() };
+      const c = { id: nextId++, body, created_at: new Date(tick++).toISOString(), user: bot };
       comments.push(c);
       return c;
     }),

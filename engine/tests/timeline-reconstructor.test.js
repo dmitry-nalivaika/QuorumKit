@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { reconstructTimeline } from '../orchestrator/timeline-reconstructor.js';
 import { STATE_TAG } from '../orchestrator/state-manager.js';
+import { bot } from './helpers/comments.js';
 
 function audit(state, at) {
-  return { body: `prose\n${STATE_TAG}${JSON.stringify(state)} -->`, created_at: at };
+  return { body: `prose\n${STATE_TAG}${JSON.stringify(state)} -->`, created_at: at, user: bot };
 }
 
 describe('timeline-reconstructor.reconstructTimeline', () => {
@@ -47,7 +48,7 @@ describe('timeline-reconstructor.reconstructTimeline', () => {
   });
 
   it('skips malformed audit JSON without throwing', () => {
-    const broken = { body: `${STATE_TAG}not-json -->`, created_at: '2026-05-08T10:00:00Z' };
+    const broken = { body: `${STATE_TAG}not-json -->`, created_at: '2026-05-08T10:00:00Z', user: bot };
     const ok = audit({ runId: 'r', status: 'completed' }, '2026-05-08T10:01:00Z');
     expect(reconstructTimeline([broken, ok]).runId).toBe('r');
   });

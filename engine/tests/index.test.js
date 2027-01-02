@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runOrchestrator } from '../orchestrator/index.js';
+import { bot } from './helpers/comments.js';
 
 // Minimal pipeline fixture — triage is now standalone, pipelines start with ba/dev
 const featurePipeline = {
@@ -73,7 +74,7 @@ describe('orchestrator.runOrchestrator — new feature issue', () => {
     };
     const stateBody = `<!-- apm-pipeline-state: ${JSON.stringify(state)} -->`;
     const client = {
-      listComments: vi.fn().mockResolvedValue([{ body: stateBody, created_at: '2026-05-04T10:00:00Z' }]),
+      listComments: vi.fn().mockResolvedValue([{ body: stateBody, created_at: '2026-05-04T10:00:00Z', user: bot }]),
       createComment: vi.fn().mockResolvedValue({ id: 3 }),
       triggerWorkflow: vi.fn().mockResolvedValue(undefined),
       getCollaboratorPermission: vi.fn().mockResolvedValue('write'),
@@ -150,7 +151,7 @@ describe('orchestrator.runOrchestrator — /approve comment', () => {
     };
     const stateBody = `<!-- apm-pipeline-state: ${JSON.stringify(state)} -->`;
     const client = {
-      listComments: vi.fn().mockResolvedValue([{ body: stateBody, created_at: '2026-05-04T10:01:00Z' }]),
+      listComments: vi.fn().mockResolvedValue([{ body: stateBody, created_at: '2026-05-04T10:01:00Z', user: bot }]),
       createComment: vi.fn().mockResolvedValue({ id: 2 }),
       triggerWorkflow: vi.fn().mockResolvedValue(undefined),
       getCollaboratorPermission: vi.fn().mockResolvedValue('write'),

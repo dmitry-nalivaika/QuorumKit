@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runOrchestrator, reconcileAwaitingRuns, normaliseEvent, AWAITING_LABEL } from '../orchestrator/index.js';
+import { bot } from './helpers/comments.js';
 
 globalThis.__APM_TEST_NO_FS = true;
 
@@ -46,7 +47,7 @@ function makeClient({ runs = [] } = {}) {
     _runs: runs,
     listComments: vi.fn(async (_o, _r, n) => comments.filter(c => c.issue === n)),
     createComment: vi.fn(async (_o, _r, n, body) => {
-      const c = { id: id++, issue: n, body, created_at: new Date(tick++).toISOString() };
+      const c = { id: id++, issue: n, body, created_at: new Date(tick++).toISOString(), user: bot };
       comments.push(c);
       return c;
     }),

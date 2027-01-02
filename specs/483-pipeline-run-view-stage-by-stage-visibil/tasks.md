@@ -9,7 +9,7 @@ Tasks run in the listed order. Hardening (T002 to T005) lands before any display
 
 ## Phase 1: Test groundwork
 
-- [ ] T001 Add `engine/tests/helpers/comments.js` with builders for bot-authored audit, status and plain comments (`user: { login: 'github-actions[bot]' }`). Migrate every existing suite that builds `{ body, created_at }` comments. Refactor only: the full suite stays green before and after. (Plan finding 4)
+- [x] T001 Add `engine/tests/helpers/comments.js` with builders for bot-authored audit, status and plain comments (`user: { login: 'github-actions[bot]' }`). Migrate every existing suite that builds `{ body, created_at }` comments. Refactor only: the full suite stays green before and after. (Plan finding 4)
 
 ## Phase 2: Payload hardening (FR-483-031, FR-483-032; NRT-483-001 to 004)
 
