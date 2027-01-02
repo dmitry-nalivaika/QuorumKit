@@ -26,6 +26,7 @@ import { evaluate as evaluateLoopBudget, mergeBudget } from './loop-budget.js';
 import { resolveRuntime, loadRuntimeRegistry } from './runtime-registry.js';
 import { parseApmMsg, validateContext as validateMsgContext, OUTCOMES } from './apm-msg-parser.js';
 import { resolveLogin, loginMapsToAgent, loadIdentities } from './identity-registry.js';
+import { buildTrustedSet } from './trusted-authors.js';
 
 const APPROVAL_TIMEOUT_DEFAULT_HOURS = 72;
 const STEP_TIMEOUT_DEFAULT_MINUTES = 60;     // FR-019, ADR-007 §4
@@ -44,7 +45,11 @@ export async function runOrchestrator({
   client, event, pipelines, owner, repo, aiTool,
   // v2-specific (optional — pure dependency injection for tests):
   runtimeRegistry, identities, env, clock,
+  // Extra trusted audit/live-status authors from src/agent-identities.yml (FR-483-032).
+  orchestratorLogins,
 }) {
+  // Every handler receives `event`, so the trusted author set travels with it.
+  event = { ...event, trustedLogins: buildTrustedSet(orchestratorLogins) };
   const { issueNumber } = event;
 
   // ── Scheduled sweep: recover runs whose agent finished (or died) without an event reaching us ──
@@ -59,7 +64,7 @@ export async function runOrchestrator({
   if (event._rawEventName && issueNumber) {
     const dedupKey = computeDedupKey(event._rawEventName, event._rawPayload ?? {});
     if (dedupKey) {
-      const hit = await findDedupKeyHit(client, owner, repo, issueNumber, dedupKey);
+      const hit = await findDedupKeyHit(client, owner, repo, issueNumber, dedupKey, { trustedLogins: event.trustedLogins });
       if (hit) {
         console.log(`[orchestrator] dedup hit for ${dedupKey} — skipping`);
         return;
@@ -86,7 +91,7 @@ export async function runOrchestrator({
   // The event carries no issue labels so matchEvent would never find a pipeline.
   // Instead we load state from the issue, look up the pipeline by name, and advance.
   if (event.type.startsWith('workflow_run.') && issueNumber) {
-    const state = await loadState(client, owner, repo, issueNumber);
+    const state = await loadState(client, owner, repo, issueNumber, { trustedLogins: event.trustedLogins });
     if (state && state.status === 'awaiting-agent') {
       const pipeline = pipelines.find(p => p.name === state.pipelineName);
       if (pipeline) {
@@ -119,7 +124,7 @@ export async function runOrchestrator({
   }
 
   // ── Load existing state ─────────────────────────────────────────────────
-  let state = await loadState(client, owner, repo, issueNumber);
+  let state = await loadState(client, owner, repo, issueNumber, { trustedLogins: event.trustedLogins });
 
   // ── Suppress issues.labeled on an active run ────────────────────────────
   // Triage applies several labels (priority:low, agent:ba, etc.) after the
@@ -277,7 +282,7 @@ async function handleApproveComment({ client, event, pipelines, owner, repo, aiT
   const { issueNumber } = event;
   const username = event.comment.user;
 
-  const state = await loadState(client, owner, repo, issueNumber);
+  const state = await loadState(client, owner, repo, issueNumber, { trustedLogins: event.trustedLogins });
   if (!state || state.status !== 'awaiting-approval') return;
 
   const pipeline = pipelines.find(p => p.name === state.pipelineName);
@@ -548,7 +553,7 @@ async function handleAgentComment({ client, event, pipelines, owner, repo, runti
   const { issueNumber } = event;
   const author = event.comment.user;
 
-  const state = await loadState(client, owner, repo, issueNumber);
+  const state = await loadState(client, owner, repo, issueNumber, { trustedLogins: event.trustedLogins });
   if (!state || state.schemaVersion !== '2') return; // v1 doesn't ingest apm-msg
   if (state.status === 'completed' || state.status === 'failed' || state.status === 'timed-out') return;
 
@@ -646,7 +651,7 @@ async function applyStepOutcome({
 
   // Loop-budget check on backward edges (FR-005).
   const budget = mergeBudget(pipeline.loopBudget);
-  const runStartedAt = await getRunStartedAt(client, owner, repo, issueNumber);
+  const runStartedAt = await getRunStartedAt(client, owner, repo, issueNumber, { trustedLogins: event.trustedLogins });
   const verdict = evaluateLoopBudget({
     budget,
     iterations: state.iterations ?? {},
@@ -715,7 +720,7 @@ async function maybeTimeoutStep({
 
   const baseline = state.awaitingSince
     ?? state.updatedAt
-    ?? (await getRunStartedAt(client, owner, repo, event.issueNumber));
+    ?? (await getRunStartedAt(client, owner, repo, event.issueNumber, { trustedLogins: event.trustedLogins }));
   if (!baseline) return false;
 
   const elapsedMs = Date.now() - new Date(baseline).getTime();
@@ -742,7 +747,7 @@ async function maybeTimeoutStep({
     budget,
     iterations: state.iterations ?? {},
     totalSteps: state.totalSteps ?? 0,
-    runStartedAt: (await getRunStartedAt(client, owner, repo, event.issueNumber)) ?? state.updatedAt,
+    runStartedAt: (await getRunStartedAt(client, owner, repo, event.issueNumber, { trustedLogins: event.trustedLogins })) ?? state.updatedAt,
     now: now(),
     fromStep: stepDef.name,
     toStep: next.to,
@@ -862,7 +867,7 @@ export async function reconcileAwaitingRuns({
 /** @returns {Promise<boolean>} true when this call changed the run */
 async function reconcileIssue({ client, event, pipelines, owner, repo, runtimeRegistry, identities, env, clock }) {
   const { issueNumber } = event;
-  const state = await loadState(client, owner, repo, issueNumber);
+  const state = await loadState(client, owner, repo, issueNumber, { trustedLogins: event.trustedLogins });
 
   // Label without an awaiting run (finished by an event, or labelled by hand): heal and move on.
   if (!state || state.status !== 'awaiting-agent') {
@@ -933,7 +938,7 @@ async function persistV2(client, owner, repo, issueNumber, event, state, auditMe
       `- **Status:** \`${state.status}\`\n` +
       (state.outcome ? `- **Last outcome:** \`${state.outcome}\`\n` : '');
     try {
-      await upsertLiveStatus(client, owner, repo, issueNumber, state.runId, summary);
+      await upsertLiveStatus(client, owner, repo, issueNumber, state.runId, summary, { trustedLogins: event.trustedLogins });
     } catch (err) {
       console.warn(`[orchestrator] live-status upsert failed (non-fatal): ${err.message}`);
     }
@@ -1044,20 +1049,21 @@ async function main() {
     console.error(`[orchestrator] Identity registry error: ${err.code ?? 'INVALID'} — ${err.message}`);
   }
   const identities = identityReg.found ? identityReg.byLogin : null;
+  const orchestratorLogins = identityReg.orchestratorLogins;
 
   await runOrchestrator({
     client, event, pipelines, owner, repo, aiTool,
-    runtimeRegistry, identities,
+    runtimeRegistry, identities, orchestratorLogins,
     env: process.env,
   });
-  await broadcastToDashboard(event.issueNumber, owner, repo, client);
+  await broadcastToDashboard(event.issueNumber, owner, repo, client, orchestratorLogins);
 }
 
-async function broadcastToDashboard(issueNumber, owner, repo, client) {
+async function broadcastToDashboard(issueNumber, owner, repo, client, orchestratorLogins) {
   const webhookUrl = process.env.DASHBOARD_WEBHOOK_URL;
   if (!webhookUrl || !issueNumber) return;
   try {
-    const state = await loadState(client, owner, repo, issueNumber);
+    const state = await loadState(client, owner, repo, issueNumber, { trustedLogins: buildTrustedSet(orchestratorLogins) });
     if (!state) return;
     const res = await fetch(webhookUrl, {
       method: 'POST',

@@ -183,3 +183,29 @@ describe('pre-existing bot-authored threads still load (rollout compatibility)',
     expect(await loadState(c, 'o', 'r', 1)).toMatchObject({ status: 'failed', outcome: 'orchestrator-failure' });
   });
 });
+
+describe('rejected authors are named in the log', () => {
+  it('warns with the rejected login and the fix when a thread is entirely untrusted', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const c = client([{ body: `${STATE_TAG}{"runId":"local"} -->`, created_at: T0, user: { login: 'operator' } }]);
+      expect(await loadState(c, 'o', 'r', 1)).toBeNull();
+      const msg = warn.mock.calls.map(a => a.join(' ')).join('\n');
+      expect(msg).toContain('operator');
+      expect(msg).toContain('orchestrator_logins');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('stays quiet when a trusted state comment exists', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const c = client([auditComment({ runId: 'real' }, T0), forgedAudit({ runId: 'x' }, T1)]);
+      await loadState(c, 'o', 'r', 1);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

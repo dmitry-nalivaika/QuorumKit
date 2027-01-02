@@ -59,7 +59,10 @@ export async function loadState(client, owner, repo, issueNumber, opts = {}) {
     .filter(c => isAuditComment(c, opts))
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-  if (stateComments.length === 0) return null;
+  if (stateComments.length === 0) {
+    warnRejectedAuthors(comments, opts);
+    return null;
+  }
 
   return parseStateBody(stateComments[0].body);
 }
@@ -179,6 +182,24 @@ export async function upsertLiveStatus(client, owner, repo, issueNumber, runId, 
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
+
+/**
+ * When a thread carries state tags but none from a trusted author, say who was rejected, so a local
+ * operator knows which login to add to `orchestrator_logins`.
+ */
+function warnRejectedAuthors(comments, opts) {
+  const rejected = new Set();
+  for (const c of comments) {
+    if (c.body && c.body.includes(STATE_TAG) && !isTrustedAuthor(c, opts?.trustedLogins)) {
+      rejected.add(c.user?.login ?? 'unknown');
+    }
+  }
+  if (rejected.size === 0) return;
+  console.warn(
+    `[orchestrator] ignoring apm-pipeline-state comments from untrusted author(s): ${[...rejected].join(', ')}. ` +
+    'If this is your own login (local mode or a self-hosted identity), add it to orchestrator_logins in src/agent-identities.yml.',
+  );
+}
 
 function isAuditComment(c, opts) {
   return isTrustedAuthor(c, opts?.trustedLogins) && Boolean(c.body) && c.body.includes(STATE_TAG);

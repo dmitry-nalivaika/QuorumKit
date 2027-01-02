@@ -468,3 +468,35 @@ describe('runOrchestrator — v2 dispatch path', () => {
     );
   });
 });
+
+describe('runOrchestrator honours orchestratorLogins (FR-483-032)', () => {
+  const event = {
+    type: 'issues.labeled',
+    labels: ['triaged', 'type:feature'],
+    issueNumber: 47, ref: 'main',
+    _rawEventName: 'issues',
+    _rawPayload: { action: 'labeled', label: { name: 'type:feature' }, issue: { number: 47, updated_at: '2026-05-08T10:00:00Z' } },
+  };
+  const run = (client, extra = {}) => runOrchestrator({
+    client, event, pipelines: [v2Pipeline], owner: 'o', repo: 'r',
+    runtimeRegistry, identities, env, clock: fastClock, ...extra,
+  });
+
+  it('a thread authored by an unlisted login is not trusted, so the event is not treated as a duplicate', async () => {
+    const client = makeMutableClient();
+    await run(client);
+    client._comments.forEach(c => { c.user = { login: 'operator' }; });
+    const before = client._comments.length;
+    await run(client);
+    expect(client._comments.length).toBeGreaterThan(before);
+  });
+
+  it('the same thread is trusted when its author is in orchestratorLogins, so the event is a duplicate', async () => {
+    const client = makeMutableClient();
+    await run(client);
+    client._comments.forEach(c => { c.user = { login: 'operator' }; });
+    const before = client._comments.length;
+    await run(client, { orchestratorLogins: ['operator'] });
+    expect(client._comments.length).toBe(before);
+  });
+});
