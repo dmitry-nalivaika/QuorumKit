@@ -43,7 +43,7 @@ describe('state-manager.findDedupKeyHit', () => {
       { body: `${STATE_TAG}${JSON.stringify(oldHit)} -->`, created_at: '2020-01-01T00:00:00Z', user: bot },
       { body: `${STATE_TAG}${JSON.stringify(fresh)} -->`, created_at: '2026-05-08T10:00:00Z', user: bot },
     ];
-    expect(await findDedupKeyHit(client(comments), 'o', 'r', 10, 'old', 1)).toBe(false);
+    expect(await findDedupKeyHit(client(comments), 'o', 'r', 10, 'old', { lookback: 1 })).toBe(false);
   });
 });
 

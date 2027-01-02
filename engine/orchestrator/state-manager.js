@@ -21,6 +21,11 @@
  *   findDedupKeyHit(client, owner, repo, issueNumber, key) → boolean
  *   upsertLiveStatus(client, owner, repo, issueNumber, runId, body) → comment
  *
+ * Hardening (ADR-483 decision 8, FR-483-031, FR-483-032):
+ *   - every read accepts only comments authored by the trusted orchestrator login set
+ *     (default `github-actions[bot]`; pass `{ trustedLogins }` built by `buildTrustedSet`);
+ *   - every write neutralises free text so it cannot close or impersonate a marker.
+ *
  * The audit channel state JSON in v2 may carry these extra fields:
  *   dedup_key       — FR-016 / FR-026
  *   iterations      — { "<from>-><to>": <count> }
@@ -28,6 +33,9 @@
  *   outcome         — last apm-msg outcome
  *   runtime_retries — count from the last invocation (advisory)
  */
+
+import { serialiseJson, neutraliseText } from './neutralise.js';
+import { isTrustedAuthor } from './trusted-authors.js';
 
 export const STATE_TAG = '<!-- apm-pipeline-state: ';
 const STATE_CLOSE = ' -->';
@@ -44,11 +52,11 @@ const LIVE_STATUS_DISCLAIMER =
  * Load the authoritative pipeline run state from the audit channel.
  * Selects the most recently created `apm-pipeline-state` comment.
  */
-export async function loadState(client, owner, repo, issueNumber) {
+export async function loadState(client, owner, repo, issueNumber, opts = {}) {
   const comments = await client.listComments(owner, repo, issueNumber);
 
   const stateComments = comments
-    .filter(c => c.body && c.body.includes(STATE_TAG))
+    .filter(c => isAuditComment(c, opts))
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
   if (stateComments.length === 0) return null;
@@ -61,10 +69,10 @@ export async function loadState(client, owner, repo, issueNumber) {
  * human-readable preamble.
  */
 export async function saveState(client, owner, repo, issueNumber, state, auditMessage) {
-  const stateTag = `${STATE_TAG}${JSON.stringify(state)}${STATE_CLOSE}`;
+  const stateTag = `${STATE_TAG}${serialiseJson(state)}${STATE_CLOSE}`;
   const now = new Date().toISOString();
   const humanLine = auditMessage
-    ? `**[QuorumKit Orchestrator]** ${auditMessage}\n\n_${now}_\n\n`
+    ? `**[QuorumKit Orchestrator]** ${neutraliseText(auditMessage)}\n\n_${now}_\n\n`
     : '';
   const body = `${humanLine}${stateTag}`;
   return client.createComment(owner, repo, issueNumber, body);
@@ -76,7 +84,7 @@ export async function saveState(client, owner, repo, issueNumber, state, auditMe
  */
 export async function postAuditEntry(client, owner, repo, issueNumber, message) {
   const now = new Date().toISOString();
-  const body = `**[QuorumKit Orchestrator]** ${message}\n\n_${now}_`;
+  const body = `**[QuorumKit Orchestrator]** ${neutraliseText(message)}\n\n_${now}_`;
   return client.createComment(owner, repo, issueNumber, body);
 }
 
@@ -84,10 +92,10 @@ export async function postAuditEntry(client, owner, repo, issueNumber, message) 
  * Return the ISO timestamp of the OLDEST audit-channel comment for the run,
  * which is the wall-clock baseline for FR-028 budget computations.
  */
-export async function getRunStartedAt(client, owner, repo, issueNumber) {
+export async function getRunStartedAt(client, owner, repo, issueNumber, opts = {}) {
   const comments = await client.listComments(owner, repo, issueNumber);
   const stateComments = comments
-    .filter(c => c.body && c.body.includes(STATE_TAG))
+    .filter(c => isAuditComment(c, opts))
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   return stateComments[0]?.created_at ?? null;
 }
@@ -101,13 +109,14 @@ export async function getRunStartedAt(client, owner, repo, issueNumber) {
  * @param {string} repo
  * @param {number} issueNumber
  * @param {string} key
- * @param {number} [lookback=200]
+ * @param {{ lookback?: number, trustedLogins?: Set<string> }} [opts]
  */
-export async function findDedupKeyHit(client, owner, repo, issueNumber, key, lookback = DEFAULT_DEDUP_LOOKBACK) {
+export async function findDedupKeyHit(client, owner, repo, issueNumber, key, opts = {}) {
   if (!key) return false;
+  const lookback = opts.lookback ?? DEFAULT_DEDUP_LOOKBACK;
   const comments = await client.listComments(owner, repo, issueNumber);
   const stateComments = comments
-    .filter(c => c.body && c.body.includes(STATE_TAG))
+    .filter(c => isAuditComment(c, opts))
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .slice(0, lookback);
   for (const c of stateComments) {
@@ -123,9 +132,10 @@ export async function findDedupKeyHit(client, owner, repo, issueNumber, key, loo
  * Locate the existing live-status comment for `runId`, if any.
  * Returns the GitHub comment object or null.
  */
-export async function findLiveStatus(client, owner, repo, issueNumber, runId) {
+export async function findLiveStatus(client, owner, repo, issueNumber, runId, opts = {}) {
   const comments = await client.listComments(owner, repo, issueNumber);
-  const matches = comments.filter(c => c.body && c.body.includes(`${STATUS_TAG_PREFIX}{"runId":"${runId}"}`));
+  const matches = comments.filter(c =>
+    isTrustedAuthor(c, opts.trustedLogins) && c.body && c.body.includes(`${STATUS_TAG_PREFIX}{"runId":"${runId}"}`));
   if (matches.length === 0) return null;
   // Per ADR-004: keep the OLDEST when multiple exist (warning logged elsewhere).
   matches.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
@@ -150,12 +160,13 @@ export async function findLiveStatus(client, owner, repo, issueNumber, runId) {
  * @param {number} issueNumber
  * @param {string} runId
  * @param {string} humanBody
+ * @param {{ trustedLogins?: Set<string> }} [opts]
  * @returns {Promise<{commentId: number, action: 'created'|'updated'}>}
  */
-export async function upsertLiveStatus(client, owner, repo, issueNumber, runId, humanBody) {
+export async function upsertLiveStatus(client, owner, repo, issueNumber, runId, humanBody, opts = {}) {
   const tag = `${STATUS_TAG_PREFIX}{"runId":"${runId}"}${STATUS_CLOSE}`;
-  const body = `${humanBody}\n\n${LIVE_STATUS_DISCLAIMER}\n\n${tag}`;
-  const existing = await findLiveStatus(client, owner, repo, issueNumber, runId);
+  const body = `${neutraliseText(humanBody)}\n\n${LIVE_STATUS_DISCLAIMER}\n\n${tag}`;
+  const existing = await findLiveStatus(client, owner, repo, issueNumber, runId, opts);
   if (existing) {
     if (typeof client.updateComment !== 'function') {
       throw new Error('GitHub client does not implement updateComment(); v2 live-status requires PATCH support.');
@@ -169,10 +180,17 @@ export async function upsertLiveStatus(client, owner, repo, issueNumber, runId, 
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
-function parseStateBody(body) {
-  const start = body.indexOf(STATE_TAG) + STATE_TAG.length;
+function isAuditComment(c, opts) {
+  return isTrustedAuthor(c, opts?.trustedLogins) && Boolean(c.body) && c.body.includes(STATE_TAG);
+}
+
+/** Parse the audit payload from the last state tag in a comment body; null when absent or invalid. */
+export function parseStateBody(body) {
+  const tagAt = body.lastIndexOf(STATE_TAG);
+  if (tagAt === -1) return null;
+  const start = tagAt + STATE_TAG.length;
   const end = body.indexOf(STATE_CLOSE, start);
-  if (start < STATE_TAG.length || end === -1) return null;
+  if (end === -1) return null;
   try {
     return JSON.parse(body.slice(start, end));
   } catch {
