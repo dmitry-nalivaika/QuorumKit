@@ -48,3 +48,9 @@ identities:
   - agent: ba-enrich-agent
     logins:
       - github-actions[bot]
+
+# Optional: extra logins trusted to write the orchestrator audit and live-status comments, in
+# addition to github-actions[bot]. Only needed when you run the engine by hand (local mode) or use
+# a self-hosted identity. A human login is never trusted unless it is listed here.
+# orchestrator_logins:
+#   - your-github-login
