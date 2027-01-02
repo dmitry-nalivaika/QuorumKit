@@ -196,8 +196,8 @@ NRT-483-005 and 006 belong to slice 2.
 | # | Question | Decision | Effect |
 |---|----------|----------|--------|
 | Q1 | How does an agent run get the renderer? | `agent-report.cjs` appends the live-status comment body to `GITHUB_STEP_SUMMARY` on `start`, `complete` and `fail`, only for `github-actions[bot]`-authored comments. No workflow edits, no second renderer | task 13 shrinks to two script copies plus a parity test |
-| Q2 | State for a stage not yet reached | Add `pending`. BA Agent makes a one-line fix to FR-483-002 | task 7 |
-| Q3 | `skipped` while `condition` is never evaluated | Derive from bypass transitions. Implementing `condition` is out of scope and needs its own issue | task 7; task 12 fixes the `PIPELINES.md` sentence |
+| Q2 | State for a stage not yet reached | Add `pending`. Done in the spec by the BA Agent (FR-483-002 and a new US-1 scenario) | task 7 |
+| Q3 | `skipped` while `condition` is never evaluated | Derive from bypass transitions. Implementing `condition` is out of scope; tracked in issue #486 | task 7; task 12 fixes the `PIPELINES.md` sentence |
 | Q4 | Produced artifact source | `pr` and `branch` only. Consequence: slice 1 cannot show the spec or ADR link the issue's acceptance criteria ask for; logged by the Architect as a new concern with a follow-up using the optional `payload` field | task 6 |
 | Q5 | `timed-out` and `loop-budget-exceeded` | Show as `failed`, stored status as the reason | task 7 |
 
@@ -212,7 +212,7 @@ The Architect's earlier concerns are recorded here so later plan updates start f
 | `awaiting-approval` (stored) vs `waiting-for-human` (tracker) | 2 | Decided: gates reuse the stored `awaiting-approval`; the tracker maps it in the projection only; labels and dashboard unchanged | Projection maps it now (table above) |
 | `position: after` semantics | 2 | A gate after step X runs after X's outcome resolves and before the transition is applied; it must fire even when the following step is bypassed. Stored as the reserved `gate` object. Not demonstrable end to end until `condition` exists | `gate` field reserved and tolerated by readers |
 | Default gate timeout and the timer while paused | 2 and 4 | Decided: default stays 72h. While paused, gate expiry, step `timeout_minutes` and the wallclock budget are suspended; `/resume` extends each deadline by the paused duration, recorded as accumulated paused time in the audit | none |
-| Audit spam from unauthorised commands | 2 | Decided: one audit entry per actor and command per run. The BA Agent must amend FR-483-014 before slice 2 | Dedup reads are already author-filtered, so a flood cannot suppress real events |
+| Audit spam from unauthorised commands | 2 | Decided: one audit entry per actor and command per run. The spec now says so (FR-483-014, NRT-483-005, NRT-483-007) | Dedup reads are already author-filtered, so a flood cannot suppress real events |
 | Board discovery | 4 | Decided: an orchestrator-written label, output only (FR-483-024); the index workflow lists by label and reads comments only for those issues | none |
 | Spec or ADR link not shown as an artifact | follow-up | New concern from Q4. Follow-up can use the optional `payload` field with no outcome change | none; slice 1 shows `pr` and `branch` |
 | Slice 2 and 4 Security Agent review | 2, 4 | Required by ADR-483 before merge | none |
@@ -231,4 +231,4 @@ The Architect's earlier concerns are recorded here so later plan updates start f
 
 1. `tasks.md` written from the work breakdown above.
 2. Implementation starts at task 1, with a `[WIP]` draft PR opened after the first commit.
-3. BA Agent: fix FR-483-002 (`pending`). Separate issue for evaluating `condition`. Neither blocks task 1.
+3. The BA Agent's spec amendments (`pending` in FR-483-002, artifact source in FR-483-003, audit-spam limit in FR-483-014, pause timers, board label) are committed with this plan. Evaluating `condition` is issue #486 and does not block slice 1.

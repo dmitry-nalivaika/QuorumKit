@@ -54,4 +54,4 @@ T003 can run in parallel with T002. T013 can start once T003 exists.
 
 ## Out of this slice
 
-Gates (FR-483-007 to 018), run controls (019 to 023), PR mirror (025), board index (027, 028, 035), and NRT-483-005 and 006. FR-483-002 gains `pending` through a BA Agent spec fix that does not block these tasks. Evaluating `condition` is a separate issue.
+Gates (FR-483-007 to 018), run controls (019 to 023), PR mirror (025), board index (027, 028, 035), and NRT-483-005 to 007. The spec already carries the BA Agent's amendments (`pending` in FR-483-002, artifacts from `pr` and `branch` in FR-483-003). Evaluating `condition` is issue #486. NRT-483-007 (repeated unauthorised commands) also belongs to slice 2.
